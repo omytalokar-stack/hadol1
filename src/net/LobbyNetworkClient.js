@@ -31,7 +31,7 @@ function normalizeState(state) {
       && CHARACTER_KEY_PATTERN.test(state.characterKey) ? state.characterKey : null,
     matchId: typeof state.matchId === 'string' && MATCH_ID_PATTERN.test(state.matchId)
       ? state.matchId : null,
-    team: state.team === 1 ? 1 : 0,
+    team: Number.isInteger(state.team) ? Math.max(0, Math.min(11, state.team)) : 0,
     health: Number.isFinite(state.health) ? Math.max(0, Math.min(100, state.health)) : 100,
     dead: Boolean(state.dead),
     moving: Boolean(state.moving),
@@ -60,7 +60,7 @@ function isValidMatch(match) {
   const spawnIndices = new Set();
   for (const member of match.members) {
     if (!member || !PROFILE_ID_PATTERN.test(member.id4)
-      || (member.team !== 0 && member.team !== 1)
+      || !Number.isInteger(member.team) || member.team < 0 || member.team > 11
       || !Number.isInteger(member.spawnIndex)
       || member.spawnIndex < 0 || member.spawnIndex >= match.members.length
       || memberIds.has(member.id4) || spawnIndices.has(member.spawnIndex)) return false;

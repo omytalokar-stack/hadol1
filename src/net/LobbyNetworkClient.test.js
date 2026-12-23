@@ -120,7 +120,7 @@ describe('local multiplayer transport', () => {
     }]);
   });
 
-  it('rejects malformed or oversized party launch and damage messages', () => {
+  it('rejects malformed match and damage messages', () => {
     const client = new LobbyNetworkClient();
     clients.push(client);
     client.connect({ nickname: 'One', id4: '1234' });
@@ -128,6 +128,23 @@ describe('local multiplayer transport', () => {
     expect(client.startMatch({ id: 'bad', members: [] })).toBe(false);
     expect(client.sendDamage('1234', 'match-1', 24)).toBe(false);
     expect(client.sendDamage('5678', 'match-1', 101)).toBe(false);
+  });
+
+  it('accepts a free-for-all match with distinct player teams', () => {
+    const client = new LobbyNetworkClient();
+    clients.push(client);
+    client.connect({ nickname: 'One', id4: '1234' });
+
+    expect(client.startMatch({
+      id: 'free-for-all',
+      mapKey: 'city',
+      modeKey: 'all_guns',
+      startAt: Date.now() + 1000,
+      members: [
+        { id4: '1234', team: 0, spawnIndex: 0 },
+        { id4: '5678', team: 2, spawnIndex: 1 },
+      ],
+    })).toBe(true);
   });
 });
 

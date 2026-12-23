@@ -71,6 +71,9 @@ describe('lobby character selection', () => {
           position: { x: 4.5, y: 1.6, z: 17 },
           yaw: 0,
           characterKey: 'swat',
+          moving: true,
+          sprinting: true,
+          animation: 'run',
         },
       }],
       remoteLobbyActors: new Map(),
@@ -90,13 +93,46 @@ describe('lobby character selection', () => {
     expect(actor.entity.root.parent).toBe(game.lobbyGroup);
     expect(actor.entity.model.scale.x).toBeCloseTo(0.9);
     expect(actor.targetPosition.toArray()).toEqual([4.5, 0, 12.5]);
+    const play = vi.spyOn(actor.entity, 'play');
     Game.prototype.updateRemoteLobbyActors.call(game, 0.1);
     expect(actor.entity.root.position.z).toBeCloseTo(12.5);
+    expect(play).toHaveBeenCalledWith('run', true);
 
     game.networkUsers = [];
     Game.prototype.syncRemoteLobbyActors.call(game);
     expect(game.remoteLobbyActors.size).toBe(0);
     expect(actor.entity.root.parent).toBeNull();
+  });
+});
+
+describe('lobby-wide deployment', () => {
+  it('includes every online lobby player and assigns separate battle-royale teams', () => {
+    const startMatch = vi.fn(() => true);
+    const game = {
+      loading: false,
+      introActive: false,
+      started: false,
+      deploying: false,
+      networkUsers: [
+        { profile: { nickname: 'Two', id4: '5678' }, state: { state: 'lobby' }, source: 'local' },
+        { profile: { nickname: 'Three', id4: '9012' }, state: { state: 'lobby' }, source: 'local' },
+        { profile: { nickname: 'Away', id4: '1111' }, state: { state: 'game' }, source: 'local' },
+      ],
+      profile: { nickname: 'One', id4: '1234' },
+      selectedMapIndex: 0,
+      selectedModeKey: 'all_guns',
+      network: { startMatch, relayReady: false },
+      ui: { setDeploying: vi.fn(), updateLobbyHint: vi.fn() },
+      updateNetworkPresence: vi.fn(),
+      partyStartTimeout: null,
+    };
+
+    Game.prototype.launchPartyMatch.call(game);
+
+    const match = startMatch.mock.calls[0][0];
+    expect(match.members.map((member) => member.id4)).toEqual(['1234', '5678', '9012']);
+    expect(match.members.map((member) => member.team)).toEqual([0, 1, 2]);
+    clearTimeout(game.partyStartTimeout);
   });
 });
 

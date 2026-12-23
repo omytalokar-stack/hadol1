@@ -70,7 +70,7 @@ function isValidMatch(match) {
   const spawnIndices = new Set();
   for (const member of match.members) {
     if (!member || !ID4.test(member.id4)
-      || (member.team !== 0 && member.team !== 1)
+      || !Number.isInteger(member.team) || member.team < 0 || member.team > 11
       || !Number.isInteger(member.spawnIndex)
       || member.spawnIndex < 0 || member.spawnIndex >= match.members.length
       || memberIds.has(member.id4) || spawnIndices.has(member.spawnIndex)) return false;
@@ -132,14 +132,12 @@ sockets.on('connection', (socket) => {
         return;
       }
 
-      const party = message.match.members.map((member) => players.get(member.id4));
-      const partyIsReady = party.every((player) => player
-        && player.socket.readyState === WebSocket.OPEN
-        && player.presence.state.state === 'lobby'
-        && (player.profile.id4 === sender.profile.id4
-          || (player.presence.state.teamUp
-            && teamLinks.has(getTeamLinkKey(sender.profile.id4, player.profile.id4)))));
-      if (!partyIsReady) {
+      const lobbyPlayers = [...players.values()]
+        .filter((player) => player.socket.readyState === WebSocket.OPEN
+          && player.presence.state.state === 'lobby')
+        .sort((left, right) => left.profile.id4.localeCompare(right.profile.id4));
+      if (lobbyPlayers.length < 2 || lobbyPlayers.length > 12
+        || !lobbyPlayers.some((player) => player.profile.id4 === sender.profile.id4)) {
         send(socket, {
           type: 'match_start_result',
           accepted: false,
@@ -150,10 +148,19 @@ sockets.on('connection', (socket) => {
         return;
       }
 
-      for (const player of party) {
+      const match = {
+        ...message.match,
+        startAt: Math.max(message.match.startAt, Date.now() + 5000),
+        members: lobbyPlayers.map((player, spawnIndex) => ({
+          id4: player.profile.id4,
+          team: spawnIndex,
+          spawnIndex,
+        })),
+      };
+      for (const player of lobbyPlayers) {
         send(player.socket, {
           type: 'match_start',
-          match: message.match,
+          match,
           senderId: 'server',
           sentAt: Date.now(),
         });

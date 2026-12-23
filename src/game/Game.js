@@ -560,7 +560,7 @@ export class Game {
     const usableX = Math.max(5, this.activeMapSize.x * 0.38);
     const usableZ = Math.max(5, this.activeMapSize.z * 0.38);
     const angle = (index / Math.max(count, 1)) * Math.PI * 2;
-    const ring = team === 1 ? 0.84 : index === 0 ? 0.28 : 0.44;
+    const ring = team > 0 ? 0.84 : index === 0 ? 0.28 : 0.44;
     const x = THREE.MathUtils.clamp(center.x + Math.cos(angle) * usableX * ring, this.activeMapBounds.min.x + 2, this.activeMapBounds.max.x - 2);
     const z = THREE.MathUtils.clamp(center.z + Math.sin(angle) * usableZ * ring, this.activeMapBounds.min.z + 2, this.activeMapBounds.max.z - 2);
     const floorSample = this.mapPhysics.getFloorSample(
@@ -667,6 +667,8 @@ export class Game {
         this.assets.loadMap(definition.key),
         this.restoringMatch ? Promise.resolve() : this.playLobbyDeployCutscene(),
       ]);
+      const startDelay = (this.multiplayerMatch?.startAt || 0) - Date.now();
+      if (startDelay > 0) await new Promise((resolve) => setTimeout(resolve, startDelay));
       this.buildMap(gltf, definition);
       this.buildPlayer();
       if (!this.multiplayerMatch) this.buildBots();
@@ -720,21 +722,20 @@ export class Game {
 
   launchPartyMatch() {
     if (this.loading || this.introActive || this.started || this.deploying) return;
-    const partyUsers = this.networkUsers
-      .filter((user) => user.state.state === 'lobby'
-        && user.state.teamUp && this.teamUpIds.has(user.profile.id4))
+    const lobbyUsers = this.networkUsers
+      .filter((user) => user.state.state === 'lobby')
       .sort((left, right) => left.profile.id4.localeCompare(right.profile.id4));
-    if (partyUsers.length === 0) {
+    if (lobbyUsers.length === 0) {
       this.start();
       return;
     }
 
-    if (partyUsers.some((user) => user.source === 'server') && !this.network?.relayReady) {
-      this.ui.updateLobbyHint('PARTY RELAY OFFLINE · RECONNECT BEFORE DEPLOY');
+    if (lobbyUsers.some((user) => user.source === 'server') && !this.network?.relayReady) {
+      this.ui.updateLobbyHint('LOBBY RELAY OFFLINE · RECONNECT BEFORE DEPLOY');
       return;
     }
 
-    const profiles = [this.profile, ...partyUsers.map((user) => user.profile)]
+    const profiles = [this.profile, ...lobbyUsers.map((user) => user.profile)]
       .filter((profile, index, list) => profile
         && list.findIndex((candidate) => candidate.id4 === profile.id4) === index)
       .sort((left, right) => left.id4.localeCompare(right.id4));
@@ -751,16 +752,16 @@ export class Game {
       id: crypto.randomUUID(),
       mapKey: MAP_CATALOG[this.selectedMapIndex].key,
       modeKey: this.selectedModeKey,
-      startAt: Date.now() + 1500,
+      startAt: Date.now() + 5000,
       members: profiles.map((profile, spawnIndex) => ({
         id4: profile.id4,
-        team: spawnIndex % 2,
+        team: spawnIndex,
         spawnIndex,
       })),
     };
     this.updateNetworkPresence(0, true);
     this.ui.setDeploying(true);
-    this.ui.updateLobbyHint('STARTING MATCH FOR THE WHOLE SQUAD…');
+    this.ui.updateLobbyHint('STARTING MATCH FOR EVERY LOBBY PLAYER…');
     this.partyStartTimeout = setTimeout(() => {
       this.partyStartTimeout = null;
       if (this.started || this.deploying) return;
@@ -1281,8 +1282,7 @@ export class Game {
 
   updatePartyButton() {
     this.ui.updatePartySize(1 + this.networkUsers.filter(
-      (user) => user.state.state === 'lobby'
-        && user.state.teamUp && this.teamUpIds.has(user.profile.id4),
+      (user) => user.state.state === 'lobby',
     ).length);
   }
 
@@ -1337,6 +1337,11 @@ export class Game {
       }
       actor.targetPosition.copy(target);
       actor.targetYaw = user.state.yaw;
+      actor.animation = user.state.animation;
+      actor.moving = user.state.moving;
+      actor.sprinting = user.state.sprinting;
+      actor.crouching = user.state.crouching;
+      actor.aiming = user.state.aiming;
     }
   }
 
@@ -1530,6 +1535,11 @@ export class Game {
       characterKey: character.key,
       targetPosition: new THREE.Vector3(),
       targetYaw: user.state.yaw,
+      animation: user.state.animation,
+      moving: user.state.moving,
+      sprinting: user.state.sprinting,
+      crouching: user.state.crouching,
+      aiming: user.state.aiming,
     };
   }
 
@@ -1559,6 +1569,12 @@ export class Game {
         Math.cos(actor.targetYaw - actor.entity.root.rotation.y),
       );
       actor.entity.root.rotation.y += yawDelta * amount;
+      if (actor.crouching || actor.animation === 'crouch') actor.entity.play('crouch', true);
+      else if (actor.animation === 'run' || (actor.moving && actor.sprinting)) {
+        actor.entity.play('run', true);
+      } else if (actor.animation === 'walk' || actor.moving) actor.entity.play('walk', true);
+      else if (actor.animation === 'aim' || actor.aiming) actor.entity.playCombat(false, true);
+      else actor.entity.playCombat(false, false);
       actor.entity.update(dt);
     }
   }
@@ -3183,7 +3199,7 @@ export class Game {
     let enemies = 0;
     for (const entity of this.getMatchEntities()) {
       if (entity.dead) continue;
-      if (entity.team === 0) allies += 1;
+      if (entity.team === this.player.team) allies += 1;
       else enemies += 1;
     }
     this.ui.updateTeams(allies, enemies);
@@ -3199,7 +3215,7 @@ export class Game {
     let enemies = 0;
     for (const entity of this.getMatchEntities()) {
       if (entity.dead) continue;
-      if (entity.team === 0) allies += 1;
+      if (entity.team === this.player.team) allies += 1;
       else enemies += 1;
     }
     if (allies === 0 && enemies === 0) this.end(false, 'No team survived the match.');
