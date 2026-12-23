@@ -8,11 +8,7 @@ export class AssetManager {
     this.map = null;
     this.maps = {};
     this.lobbyRoom = null;
-    this.character = null;
-    this.cc0Character = null;
-    this.motionCharacter = null;
     this.animatedBase = null;
-    this.botVariants = {};
     this.playableCharacters = {};
     this.weapons = {};
     this.mapPromises = {};
@@ -41,18 +37,10 @@ export class AssetManager {
   }
 
   async loadGameAssetsOnce() {
-    const [character, cc0Character, motionCharacter] = await Promise.all([
-      this.character ? Promise.resolve(this.character) : this.loadGLTF(ASSET_PATHS.character),
-      this.cc0Character ? Promise.resolve(this.cc0Character) : this.loadGLTF(ASSET_PATHS.cc0Character),
-      this.motionCharacter ? Promise.resolve(this.motionCharacter) : this.loadGLTF(ASSET_PATHS.motionCharacter),
-      ...Object.keys(ASSET_PATHS.botVariants).map((key) => this.loadPlayableCharacter(key)),
+    await Promise.all([
       ...Object.keys(ASSET_PATHS.characters).map((key) => this.loadPlayableCharacter(key)),
       ...Object.keys(ASSET_PATHS.weapons).map((key) => this.loadWeapon(key)),
     ]);
-    this.character = character;
-    this.cc0Character = cc0Character;
-    this.motionCharacter = motionCharacter;
-    this.character.animations.push(...this.motionCharacter.animations);
     this.prepare();
   }
 
@@ -65,12 +53,11 @@ export class AssetManager {
     if (this.playableCharacters[key]) return this.playableCharacters[key];
     const path = key === 'animated_base'
       ? ASSET_PATHS.animatedBase
-      : ASSET_PATHS.botVariants[key] || ASSET_PATHS.characters[key];
+      : ASSET_PATHS.characters[key];
     if (!path) throw new Error(`Unknown playable character asset key: ${key}`);
     const gltf = await this.loadGLTF(path);
     this.playableCharacters[key] = gltf;
     if (key === 'animated_base') this.animatedBase = gltf;
-    if (ASSET_PATHS.botVariants[key]) this.botVariants[key] = gltf;
     return gltf;
   }
 
@@ -129,13 +116,7 @@ export class AssetManager {
         object.frustumCulled = true;
       });
     }
-    this.character.scene.traverse((object) => {
-      if (object.isMesh) {
-        object.castShadow = true;
-        object.receiveShadow = true;
-      }
-    });
-    for (const gltf of [...Object.values(this.botVariants), ...Object.values(this.playableCharacters), this.cc0Character]) {
+    for (const gltf of Object.values(this.playableCharacters)) {
       gltf.scene.traverse((object) => {
         if (!object.isMesh) return;
         object.castShadow = true;

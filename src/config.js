@@ -170,15 +170,10 @@ export const ASSET_PATHS = Object.freeze({
     sf_street: '/assets/maps/sf_street.glb',
     urban_park: '/assets/maps/urban_park.glb',
   },
-  character: '/assets/characters/character_animated.glb',
-  cc0Character: '/assets/characters/cc0_hero.glb',
-  motionCharacter: '/assets/characters/animated_platformer.glb',
   animatedBase: '/assets/characters/animated_base.glb',
-  botVariants: {
+  characters: {
     swat: '/assets/characters/swat.glb',
     character_soldier: '/assets/characters/character_soldier.glb',
-  },
-  characters: {
     animated_woman: '/assets/characters/animated_woman.glb',
     animated_human: '/assets/characters/animated_human.glb',
   },

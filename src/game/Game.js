@@ -10,7 +10,6 @@ import {
 } from '../config.js';
 import { AssetManager } from './AssetManager.js';
 import { AudioManager } from './AudioManager.js';
-import { BotAI } from './BotAI.js';
 import { CharacterEntity } from './CharacterEntity.js';
 import { Controls } from './Controls.js';
 import { Effects } from './Effects.js';
@@ -22,7 +21,6 @@ import { WeatherSystem } from './WeatherSystem.js';
 import { detectInitialQuality } from './AdaptiveQuality.js';
 import {
   clearMatchSession,
-  readMatchSession,
   writeMatchSession,
 } from './MatchSession.js';
 import { LobbyNetworkClient } from '../net/LobbyNetworkClient.js';
@@ -77,7 +75,9 @@ export class Game {
     this.weaponSystem = new WeaponSystem(this);
     this.weather = new WeatherSystem(this);
     this.entities = [];
-    this.bots = [];
+    this.pickups = new Map();
+    this.medkitCount = 0;
+    this.playerLootDropped = false;
     this.raycastTargets = [];
     this.mapCollisionMeshes = [];
     this.mapPhysics = null;
@@ -96,8 +96,6 @@ export class Game {
     this.restoringMatch = false;
     this.pendingMatchSession = null;
     this.matchSaveElapsed = 0;
-    this.botUpdateAccumulators = new Map();
-    this.botUpdateInterval = 1 / 24;
     this.urbanParkOpenDoorCount = 0;
     this.coverMode = false;
     this.coverPoint = null;
@@ -168,6 +166,9 @@ export class Game {
     this.tvChannel = 'live';
     this.tvTargetIndex = 0;
     this.tvFrameAccumulator = 0;
+    this.tvAutoCycleElapsed = 0;
+    this.tvAutoView = 0;
+    this.tvCameraInitialized = false;
     this.spectatorMode = false;
     this.networkStateTimer = 0;
     this.activeMapBounds = new THREE.Box3();
@@ -184,6 +185,18 @@ export class Game {
     this.ui.bind(this);
     window.addEventListener('pagehide', () => this.persistMatchSession());
     this.load();
+  }
+
+  useMedkit() {
+    if (!this.started || this.spectatorMode || this.player?.dead
+      || this.medkitCount <= 0 || this.player.health >= GAME_CONFIG.PLAYER_MAX_HEALTH) return false;
+    this.medkitCount -= 1;
+    this.player.health = Math.min(GAME_CONFIG.PLAYER_MAX_HEALTH, this.player.health + 50);
+    this.ui.updateMedkits(this.medkitCount);
+    this.ui.updateHealth(this.player.health);
+    this.ui.showKillFeed('MEDKIT USED · +50 HEALTH');
+    this.updateNetworkPresence(0, true);
+    return true;
   }
 
   updateEntityAnimations(dt) {
@@ -253,24 +266,11 @@ export class Game {
   async load() {
     try {
       this.profile = readLocalProfile();
-      this.pendingMatchSession = this.profile ? readMatchSession() : null;
-      if (this.pendingMatchSession) {
-        this.selectedMapIndex = MAP_CATALOG.findIndex(
-          (map) => map.key === this.pendingMatchSession.mapKey,
-        );
-        this.selectedModeKey = this.pendingMatchSession.modeKey;
-        this.activeModeConfig = GAME_MODES[this.selectedModeKey];
-        this.selectedCharacterKey = this.pendingMatchSession.characterKey;
-        this.selectedWeaponKey = this.pendingMatchSession.slotKeys[
-          this.pendingMatchSession.selectedSlot
-        ];
-      }
-      const weaponKeys = this.pendingMatchSession?.slotKeys
-        || GAME_CONFIG.STARTING_WEAPONS.slice(0, GAME_CONFIG.PLAYER_WEAPON_SLOTS);
+      this.pendingMatchSession = null;
+      const weaponKeys = GAME_CONFIG.STARTING_WEAPONS.slice(0, GAME_CONFIG.PLAYER_WEAPON_SLOTS);
       await this.assets.loadLobbyCore(this.selectedCharacterKey, weaponKeys);
       this.buildLobby();
       this.weaponSystem.initialize();
-      if (this.pendingMatchSession) this.restoreWeaponLoadout(this.pendingMatchSession);
       this.weaponSystem.weaponVisual.visible = false;
       this.ui.createWeaponBar(this.weaponSystem.inventory);
       this.ui.initializeLobby(
@@ -286,10 +286,8 @@ export class Game {
       this.animate();
       if (this.profile) {
         this.connectLocalProfile(this.profile);
-        if (this.pendingMatchSession) this.resumeSavedMatch(this.pendingMatchSession);
-        else this.startLobbyIntro();
+        this.startLobbyIntro();
       } else {
-        clearMatchSession();
         this.ui.showProfilePrompt(createProfileDraft());
       }
       this.loadDeferredAssets();
@@ -304,7 +302,6 @@ export class Game {
     this.assets.loadGameAssets().then(() => {
       this.refreshLobbyCharacterDisplays();
       this.refreshLobbyWeaponDisplays();
-      this.refreshLobbyTrainingTarget();
       this.weaponSystem.switchTo(this.weaponSystem.currentKey);
       this.syncRemoteLobbyActors();
     }).catch((error) => {
@@ -360,17 +357,6 @@ export class Game {
       const index = keys.indexOf(slot.key);
       this.createLobbyWeaponDisplay(slot.key, 3.5 - index * 1.86);
     }
-  }
-
-  refreshLobbyTrainingTarget() {
-    if (!this.lobbyTrainingTarget || this.lobbyTrainingTarget.asset === this.assets.botVariants.swat) return;
-    const previous = this.lobbyTrainingTarget;
-    this.raycastTargets = this.raycastTargets.filter((target) => !previous.hitboxes.includes(target));
-    previous.mixer.stopAllAction();
-    previous.root.removeFromParent();
-    this.lobbyTrainingTarget = null;
-    this.lobbyTrainingLabel?.removeFromParent();
-    this.buildLobbyTrainingTarget();
   }
 
   buildMap(gltf, definition) {
@@ -511,56 +497,16 @@ export class Game {
     this.raycastTargets.push(...this.player.hitboxes);
   }
 
-  buildBots() {
-    const names = ['ALPHA', 'BRAVO', 'CHARLIE', 'DELTA', 'ECHO', 'FOXTROT', 'GOLF', 'HOTEL', 'INDIA', 'JULIET', 'KILO', 'LIMA'];
-    const weaponKeys = Object.keys(WEAPON_CONFIG);
-    const variants = [
-      this.assets.character,
-      this.assets.cc0Character,
-      this.assets.botVariants.swat,
-      this.assets.botVariants.character_soldier,
-    ];
-    const totalBots = this.getLocalBotCount();
-    for (let i = 0; i < totalBots; i += 1) {
-      const team = i < GAME_CONFIG.ALLY_COUNT ? 0 : 1;
-      const asset = variants[i % variants.length];
-      const bot = new CharacterEntity(this, team, false, asset);
-      const botSize = new THREE.Box3().setFromObject(bot.model).getSize(new THREE.Vector3());
-      if (botSize.y > 0) bot.model.scale.setScalar(1.8 / botSize.y);
-      const spawn = this.getArenaSpawn(i + 1, totalBots + 1, team);
-      bot.setPosition(spawn.x, spawn.y, spawn.z);
-      bot.weapon = {
-        key: weaponKeys[i % weaponKeys.length],
-        config: WEAPON_CONFIG[weaponKeys[i % weaponKeys.length]],
-        ammo: WEAPON_CONFIG[weaponKeys[i % weaponKeys.length]].magazineSize,
-      };
-      bot.attachWeapon(this.weaponSystem.createWeaponModel(bot.weapon.key));
-      bot.name = names[i % names.length];
-      bot.ai = new BotAI(this, bot);
-      this.scene.add(bot.root);
-      this.entities.push(bot);
-      this.bots.push(bot);
-      this.botUpdateAccumulators.set(
-        bot,
-        ((i + 1) / Math.max(totalBots, 1)) * this.botUpdateInterval,
-      );
-      this.raycastTargets.push(...bot.hitboxes);
-    }
-  }
-
-  getLocalBotCount() {
-    if (this.pendingMatchSession) return this.pendingMatchSession.bots.length;
-    if (this.weather.preset === 'low') return 6;
-    if (this.weather.preset === 'medium') return 10;
-    return GAME_CONFIG.ALLY_COUNT + GAME_CONFIG.BOT_COUNT;
-  }
-
-  getArenaSpawn(index, count, team = 0, { requireOpenSky = true } = {}) {
+  getArenaSpawn(index, count, team = 0, {
+    requireOpenSky = true,
+    ringOverride = null,
+    avoidEntities = true,
+  } = {}) {
     const center = this.activeMapCenter;
     const usableX = Math.max(5, this.activeMapSize.x * 0.38);
     const usableZ = Math.max(5, this.activeMapSize.z * 0.38);
     const angle = (index / Math.max(count, 1)) * Math.PI * 2;
-    const ring = team > 0 ? 0.84 : index === 0 ? 0.28 : 0.44;
+    const ring = ringOverride ?? (team > 0 ? 0.84 : index === 0 ? 0.28 : 0.44);
     const x = THREE.MathUtils.clamp(center.x + Math.cos(angle) * usableX * ring, this.activeMapBounds.min.x + 2, this.activeMapBounds.max.x - 2);
     const z = THREE.MathUtils.clamp(center.z + Math.sin(angle) * usableZ * ring, this.activeMapBounds.min.z + 2, this.activeMapBounds.max.z - 2);
     const floorSample = this.mapPhysics.getFloorSample(
@@ -584,7 +530,7 @@ export class Game {
       throw new Error(`No valid spawn floor found on "${MAP_CATALOG[this.selectedMapIndex].key}".`);
     }
 
-    const occupied = this.entities.map((entity) => entity.root.position);
+    const occupied = avoidEntities ? this.entities.map((entity) => entity.root.position) : [];
     const clearanceRadius = requireOpenSky
       ? index === 0 ? 2 : 1
       : GAME_CONFIG.PLAYER_RADIUS;
@@ -622,6 +568,179 @@ export class Game {
     return candidate;
   }
 
+  spawnMatchPickups() {
+    for (let index = 0; index < 10; index += 1) {
+      for (const [kind, spawnIndex] of [
+        ['medkit', index + 1],
+        ['ammo', index + 11],
+      ]) {
+        const position = this.getArenaSpawn(spawnIndex, 21, 1, {
+          requireOpenSky: false,
+          ringOverride: 0.62,
+          avoidEntities: false,
+        });
+        this.addPickup({
+          id: `${this.multiplayerMatch.id}_${kind}_${index}`,
+          kind,
+          position: { x: position.x, y: position.y, z: position.z },
+        });
+      }
+    }
+  }
+
+  addPickup(pickup) {
+    if (!this.pickups || this.pickups.has(pickup.id)) return;
+    const root = new THREE.Group();
+    root.name = `match_pickup_${pickup.kind}`;
+    root.position.set(pickup.position.x, pickup.position.y + 0.32, pickup.position.z);
+    root.userData.pickupId = pickup.id;
+    const color = pickup.kind === 'medkit' ? 0x22c55e
+      : pickup.kind === 'ammo' ? 0xf59e0b : 0x38bdf8;
+    const crate = new THREE.Mesh(
+      new THREE.BoxGeometry(0.7, 0.55, 0.7),
+      new THREE.MeshStandardMaterial({
+        color,
+        emissive: color,
+        emissiveIntensity: 0.28,
+        metalness: 0.28,
+        roughness: 0.56,
+      }),
+    );
+    crate.castShadow = true;
+    crate.receiveShadow = true;
+    root.add(crate);
+    if (pickup.kind === 'medkit') {
+      const crossMaterial = new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0xffffff });
+      const vertical = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.34, 0.04), crossMaterial);
+      vertical.position.set(0, 0.02, 0.36);
+      const horizontal = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.12, 0.04), crossMaterial);
+      horizontal.position.set(0, 0.02, 0.36);
+      root.add(vertical, horizontal);
+    } else {
+      const roundsMaterial = new THREE.MeshStandardMaterial({ color: 0xffe08a, metalness: 0.72 });
+      for (let index = 0; index < 3; index += 1) {
+        const round = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.055, 0.055, 0.28, 8),
+          roundsMaterial,
+        );
+        round.position.set((index - 1) * 0.17, 0.35, 0);
+        root.add(round);
+      }
+    }
+    this.scene.add(root);
+    this.pickups.set(pickup.id, {
+      ...pickup,
+      root,
+      baseY: root.position.y,
+      elapsed: 0,
+      pending: false,
+      retryAt: 0,
+    });
+  }
+
+  removePickup(pickupId) {
+    const pickup = this.pickups.get(pickupId);
+    if (!pickup) return null;
+    pickup.root.removeFromParent();
+    pickup.root.traverse((object) => {
+      if (!object.isMesh) return;
+      object.geometry.dispose();
+      if (Array.isArray(object.material)) object.material.forEach((material) => material.dispose());
+      else object.material.dispose();
+    });
+    this.pickups.delete(pickupId);
+    return pickup;
+  }
+
+  updatePickups(dt) {
+    for (const pickup of this.pickups.values()) {
+      pickup.elapsed += dt;
+      pickup.root.rotation.y += dt * 0.65;
+      pickup.root.position.y = pickup.baseY + Math.sin(pickup.elapsed * 2.2) * 0.07;
+      if (!this.started || this.spectatorMode || this.player?.dead || pickup.pending
+        || performance.now() < pickup.retryAt || !this.player) continue;
+      if (this.player.root.position.distanceToSquared(pickup.root.position) > 2.25) continue;
+      pickup.pending = true;
+      if (!this.network?.collectPickup(this.multiplayerMatch.id, pickup.id)) {
+        pickup.pending = false;
+        pickup.retryAt = performance.now() + 1000;
+        console.warn(`Unable to request pickup ${pickup.id}; network connection is unavailable.`);
+      }
+    }
+  }
+
+  applyPickup(pickup) {
+    if (pickup.kind === 'medkit') {
+      this.medkitCount = Math.min(10, this.medkitCount + 1);
+      this.ui.updateMedkits(this.medkitCount);
+      this.ui.showKillFeed('MEDKIT COLLECTED · PRESS H TO HEAL');
+      return;
+    }
+    if (pickup.kind === 'ammo') {
+      const state = this.weaponSystem.inventory[this.weaponSystem.currentKey];
+      if (!state || !this.weaponSystem.addReserveAmmo(
+        this.weaponSystem.currentKey,
+        state.config.magazineSize * 2,
+      )) return;
+      this.ui.showKillFeed(`${state.config.label.toUpperCase()} AMMO COLLECTED`);
+      return;
+    }
+    if (pickup.kind !== 'player_loot') return;
+
+    this.medkitCount = Math.min(10, this.medkitCount + pickup.medkits);
+    this.ui.updateMedkits(this.medkitCount);
+    for (const weapon of pickup.weapons) {
+      if (!this.activeModeConfig.weaponKeys.includes(weapon.key)) continue;
+      let state = this.weaponSystem.inventory[weapon.key];
+      if (!state) {
+        if (!this.weaponSystem.replaceSlot(this.weaponSystem.selectedSlot, weapon.key)) continue;
+        state = this.weaponSystem.inventory[weapon.key];
+      }
+      const loaded = state.ammo + weapon.ammo;
+      state.ammo = Math.min(state.config.magazineSize, loaded);
+      state.reserve = Math.min(
+        2000,
+        state.reserve + weapon.reserve + Math.max(0, loaded - state.config.magazineSize),
+      );
+      if (weapon.key === this.weaponSystem.currentKey) {
+        this.ui.updateWeapon(weapon.key, state);
+      }
+    }
+    this.ui.showKillFeed('PLAYER LOOT COLLECTED');
+  }
+
+  handlePickupCollected(event) {
+    if (event.matchId !== this.multiplayerMatch?.id) return;
+    const pickup = this.removePickup(event.pickupId);
+    if (pickup && event.collectorId4 === this.profile?.id4) this.applyPickup(pickup);
+  }
+
+  dropPlayerLoot() {
+    if (this.playerLootDropped || !this.multiplayerMatch || !this.player || !this.profile) return;
+    this.playerLootDropped = true;
+    const pickup = {
+      id: `${this.multiplayerMatch.id}_drop_${this.profile.id4}`,
+      kind: 'player_loot',
+      position: {
+        x: this.player.root.position.x,
+        y: this.player.root.position.y,
+        z: this.player.root.position.z,
+      },
+      medkits: this.medkitCount,
+      weapons: this.weaponSystem.slotKeys.map((key) => ({
+        key,
+        ammo: this.weaponSystem.inventory[key]?.ammo || 0,
+        reserve: this.weaponSystem.inventory[key]?.reserve || 0,
+      })),
+    };
+    this.addPickup(pickup);
+    this.medkitCount = 0;
+    this.ui.updateMedkits(this.medkitCount);
+    if (!this.network?.dropLoot(this.multiplayerMatch.id, pickup)) {
+      console.warn('Player loot could not be announced to the match relay.');
+    }
+  }
+
   isArenaSpawnClear(
     position,
     requireOpenSky = true,
@@ -657,6 +776,12 @@ export class Game {
 
   async start() {
     if (this.loading || this.introActive || this.started || this.deploying) return;
+    const hasOnlineParty = this.multiplayerMatch?.members?.length >= 2
+      && this.multiplayerMatch.members.some((member) => member.id4 === this.profile?.id4);
+    if (!hasOnlineParty) {
+      this.ui.updateLobbyHint('WAITING FOR ONLINE PLAYERS');
+      return;
+    }
     this.deploying = true;
     this.ui.setDeploying(true);
     const definition = MAP_CATALOG[this.selectedMapIndex];
@@ -671,7 +796,10 @@ export class Game {
       if (startDelay > 0) await new Promise((resolve) => setTimeout(resolve, startDelay));
       this.buildMap(gltf, definition);
       this.buildPlayer();
-      if (!this.multiplayerMatch) this.buildBots();
+      this.medkitCount = 0;
+      this.playerLootDropped = false;
+      this.ui.updateMedkits(this.medkitCount);
+      if (this.multiplayerMatch) this.spawnMatchPickups();
       this.zone = new ZoneManager(this);
       this.activeModeConfig = GAME_MODES[this.selectedModeKey];
       if (this.activeModeConfig.weaponKeys.length
@@ -726,7 +854,7 @@ export class Game {
       .filter((user) => user.state.state === 'lobby')
       .sort((left, right) => left.profile.id4.localeCompare(right.profile.id4));
     if (lobbyUsers.length === 0) {
-      this.start();
+      this.ui.updateLobbyHint('WAITING FOR ONLINE PLAYERS');
       return;
     }
 
@@ -840,21 +968,6 @@ export class Game {
     );
     this.camera.rotation.set(this.controls.pitch, this.controls.yaw, 0, 'YXZ');
 
-    session.bots.forEach((state, index) => {
-      const bot = this.bots[index];
-      if (!bot) return;
-      bot.root.position.fromArray(state.position);
-      bot.root.rotation.y = state.yaw;
-      bot.health = state.health;
-      bot.dead = state.dead;
-      bot.velocityY = state.velocityY || 0;
-      bot.onGround = state.onGround !== false;
-      bot.hitbox.visible = !bot.dead;
-      bot.headHitbox.visible = !bot.dead;
-      if (bot.dead) bot.play('death', false, true);
-      else bot.playCombat(false, false);
-      if (state.ammo !== undefined && bot.weapon) bot.weapon.ammo = state.ammo;
-    });
     this.zone.radius = session.zone.radius;
     this.zone.phase = session.zone.phase;
     this.zone.phaseElapsed = session.zone.phaseElapsed;
@@ -892,15 +1005,7 @@ export class Game {
         onGround: this.player.onGround,
         dead: this.player.dead,
       },
-      bots: this.bots.map((bot) => ({
-        position: bot.root.position.toArray(),
-        health: bot.health,
-        dead: bot.dead,
-        yaw: bot.root.rotation.y,
-        velocityY: bot.velocityY,
-        onGround: bot.onGround,
-        ammo: bot.weapon?.ammo,
-      })),
+      bots: [],
       zone: {
         radius: this.zone.radius,
         phase: this.zone.phase,
@@ -1271,6 +1376,11 @@ export class Game {
           ? 'SQUAD MEMBER OFFLINE · REFRESH THE LOBBY'
           : 'PARTY START FAILED · CHECK CONNECTION',
       );
+    } else if (event.type === 'loot_drop'
+      && event.matchId === this.multiplayerMatch?.id) {
+      this.addPickup(event.pickup);
+    } else if (event.type === 'pickup_collected') {
+      this.handlePickupCollected(event);
     } else if (event.type === 'damage'
       && event.matchId === this.multiplayerMatch?.id
       && this.player && !this.player.dead) {
@@ -2093,7 +2203,6 @@ export class Game {
       if (object.isMesh) lobbyMeshes.push(object);
     });
     this.raycastTargets = [...this.mapCollisionMeshes, ...lobbyMeshes];
-    this.buildLobbyTrainingTarget();
     const lobbyFloor = this.lobbyPhysics.getFloorY(
       this.camera.position.x,
       this.camera.position.z,
@@ -2284,8 +2393,8 @@ export class Game {
     });
     this.tvRenderTarget.texture.colorSpace = THREE.SRGBColorSpace;
 
-    const channelKeys = ['live', 'tactical', 'trailer'];
-    const channelLabels = ['LIVE', 'TACTICAL', 'TRAILER'];
+    const channelKeys = ['auto', 'live', 'tactical', 'trailer'];
+    const channelLabels = ['AUTO', 'LIVE', 'TOP', 'CINEMA'];
     for (let index = 0; index < channelKeys.length; index += 1) {
       const button = new THREE.Mesh(
         new THREE.BoxGeometry(0.95, 0.18, 0.12),
@@ -2297,7 +2406,7 @@ export class Game {
           roughness: 0.34,
         }),
       );
-      button.position.set(-1.25 + index * 1.25, -2.7, 0.2);
+      button.position.set(-1.875 + index * 1.25, -2.7, 0.2);
       button.userData.lobbyInteraction = { type: 'tv-channel', key: channelKeys[index] };
       television.add(button);
       const label = this.createLobbyLabel(channelLabels[index], 0.92);
@@ -2326,12 +2435,12 @@ export class Game {
       const key = new THREE.Mesh(
         new THREE.SphereGeometry(0.12, 12, 8),
         new THREE.MeshStandardMaterial({
-          color: [0x22d3ee, 0xfbbf24, 0xfb7185][index],
-          emissive: [0x0e7490, 0x92400e, 0x9f1239][index],
+          color: [0x22d3ee, 0xfbbf24, 0xfb7185, 0x4ade80][index],
+          emissive: [0x0e7490, 0x92400e, 0x9f1239, 0x166534][index],
           emissiveIntensity: 0.8,
         }),
       );
-      key.position.set(-0.48 + index * 0.32, 0.13, -0.02);
+      key.position.set(-0.49 + index * 0.29, 0.13, -0.02);
       key.userData.lobbyInteraction = { type: 'tv-channel', key: channelKeys[index] };
       remote.add(key);
       this.lobbyInteractables.push(key);
@@ -2405,14 +2514,17 @@ export class Game {
     context.font = 'bold 22px sans-serif';
     context.fillText('AWAITING DEPLOYMENT', 30, 118);
     context.font = '18px sans-serif';
-    context.fillText('LIVE CAM  ·  TACTICAL  ·  TRAILER', 30, 164);
+    context.fillText('AUTO  ·  LIVE  ·  TOP  ·  CINEMA', 30, 164);
     context.fillText(`CHANNEL: ${this.tvChannel.toUpperCase()}`, 30, 210);
     this.tvScreenTexture.needsUpdate = true;
   }
 
   selectTVChannel(key) {
-    if (!['live', 'tactical', 'trailer'].includes(key)) return;
+    if (!['auto', 'live', 'tactical', 'trailer'].includes(key)) return;
     this.tvChannel = key;
+    this.tvAutoCycleElapsed = 0;
+    this.tvAutoView = 0;
+    this.tvCameraInitialized = false;
     this.tvFrameAccumulator = 1;
     if (!this.started || !this.activeMapRoot) this.updateTVStandby();
   }
@@ -2421,15 +2533,15 @@ export class Game {
     const targets = this.getTVTargets();
     this.tvTargetIndex = targets.length ? (this.tvTargetIndex + 1) % targets.length : 0;
     this.tvChannel = 'live';
+    this.tvCameraInitialized = false;
     this.tvFrameAccumulator = 1;
   }
 
   getTVTargets() {
-    const bots = this.bots
-      .filter((bot) => !bot.dead)
-      .map((bot) => ({ position: bot.root.position, yaw: bot.root.rotation.y }));
     const remotePlayers = this.networkUsers
       .filter((user) => user.state.state === 'game'
+        && !user.state.dead
+        && user.state.matchId === this.multiplayerMatch?.id
         && user.state.mapKey === MAP_CATALOG[this.selectedMapIndex].key
         && user.state.position)
       .map((user) => ({
@@ -2440,7 +2552,7 @@ export class Game {
         ),
         yaw: user.state.yaw,
       }));
-    return [...bots, ...remotePlayers];
+    return remotePlayers;
   }
 
   renderSpectatorTV(dt) {
@@ -2456,25 +2568,51 @@ export class Game {
     const center = this.activeMapCenter;
     const liveTargets = this.getTVTargets();
     const time = performance.now() * 0.001;
-    if (this.tvChannel === 'live' && liveTargets.length) {
+    let viewChannel = this.tvChannel;
+    if (viewChannel === 'auto') {
+      this.tvAutoCycleElapsed += dt;
+      if (this.tvAutoCycleElapsed >= 7) {
+        this.tvAutoCycleElapsed -= 7;
+        this.tvAutoView = (this.tvAutoView + 1) % 3;
+        if (this.tvAutoView === 0 && liveTargets.length) {
+          this.tvTargetIndex = (this.tvTargetIndex + 1) % liveTargets.length;
+        }
+      }
+      viewChannel = ['live', 'tactical', 'trailer'][this.tvAutoView];
+    }
+
+    let targetPosition;
+    let targetLookAt;
+    if (viewChannel === 'live' && liveTargets.length) {
       const target = liveTargets[this.tvTargetIndex % liveTargets.length];
       const forward = new THREE.Vector3(Math.sin(target.yaw), 0, Math.cos(target.yaw));
       const focus = target.position.clone().add(new THREE.Vector3(0, 1.15, 0));
-      this.spectatorCamera.position.copy(focus).addScaledVector(forward, -3.4);
-      this.spectatorCamera.position.y += 1.1;
-      this.spectatorCamera.lookAt(focus.clone().addScaledVector(forward, 4));
-    } else if (this.tvChannel === 'tactical') {
-      this.spectatorCamera.position.set(center.x, center.y + Math.max(this.activeMapSize.x, this.activeMapSize.z) * 0.9 + 12, center.z);
-      this.spectatorCamera.lookAt(center);
+      targetPosition = focus.clone().addScaledVector(forward, -3.4);
+      targetPosition.y += 1.1;
+      targetLookAt = focus.clone().addScaledVector(forward, 4);
+    } else if (viewChannel === 'tactical') {
+      targetPosition = new THREE.Vector3(
+        center.x,
+        center.y + Math.max(this.activeMapSize.x, this.activeMapSize.z) * 0.9 + 12,
+        center.z,
+      );
+      targetLookAt = center.clone();
     } else {
       const radius = Math.max(24, Math.min(this.activeMapSize.x, this.activeMapSize.z) * 0.32);
-      this.spectatorCamera.position.set(
+      targetPosition = new THREE.Vector3(
         center.x + Math.cos(time * 0.22) * radius,
         center.y + Math.max(14, radius * 0.5),
         center.z + Math.sin(time * 0.22) * radius,
       );
-      this.spectatorCamera.lookAt(center);
+      targetLookAt = center.clone();
     }
+    if (!this.tvCameraInitialized) {
+      this.spectatorCamera.position.copy(targetPosition);
+      this.tvCameraInitialized = true;
+    } else {
+      this.spectatorCamera.position.lerp(targetPosition, Math.min(1, dt * 5));
+    }
+    this.spectatorCamera.lookAt(targetLookAt);
     this.spectatorCamera.aspect = 16 / 9;
     this.spectatorCamera.updateProjectionMatrix();
 
@@ -2483,12 +2621,14 @@ export class Game {
     const entityVisibility = this.entities.map((entity) => entity.root.visible);
     const remoteVisibility = [...(this.remoteGameActors?.values() || [])]
       .map((actor) => actor.entity.root.visible);
+    const pickupVisibility = [...this.pickups.values()].map((pickup) => pickup.root.visible);
     this.lobbyGroup.visible = false;
     this.activeMapRoot.visible = true;
     this.entities.forEach((entity) => { entity.root.visible = !entity.dead; });
     for (const actor of this.remoteGameActors?.values() || []) {
       actor.entity.root.visible = true;
     }
+    for (const pickup of this.pickups.values()) pickup.root.visible = !pickup.pending;
     this.renderer.setRenderTarget(this.tvRenderTarget);
     this.renderer.render(this.scene, this.spectatorCamera);
     this.renderer.setRenderTarget(null);
@@ -2497,6 +2637,9 @@ export class Game {
     this.entities.forEach((entity, index) => { entity.root.visible = entityVisibility[index]; });
     [...(this.remoteGameActors?.values() || [])].forEach((actor, index) => {
       actor.entity.root.visible = remoteVisibility[index];
+    });
+    [...this.pickups.values()].forEach((pickup, index) => {
+      pickup.root.visible = pickupVisibility[index];
     });
     this.tvScreenMaterial.map = this.tvRenderTarget.texture;
     this.tvScreenMaterial.needsUpdate = true;
@@ -2509,6 +2652,7 @@ export class Game {
     if (this.activeMapRoot) this.activeMapRoot.visible = false;
     for (const entity of this.entities) entity.root.visible = false;
     for (const actor of this.remoteGameActors?.values() || []) actor.entity.root.visible = false;
+    for (const pickup of this.pickups.values()) pickup.root.visible = false;
     this.lobbyGroup.visible = true;
     this.ui.hideStart();
     this.ui.showSpectatorLobby();
@@ -2520,7 +2664,12 @@ export class Game {
     this.controls.pitch = this.camera.rotation.x;
     this.lobbyVelocityY = 0;
     this.lobbyPlayerOnGround = true;
+    this.tvChannel = 'auto';
+    this.tvAutoCycleElapsed = 0;
+    this.tvAutoView = 0;
+    this.tvCameraInitialized = false;
     this.updateNetworkPresence(0, true);
+    this.dropPlayerLoot();
   }
 
   createLobbyLabel(text, width = 2.8, fontSize = 34) {
@@ -2550,39 +2699,6 @@ export class Game {
     context.textBaseline = 'middle';
     context.fillText(text, 256, 57, 480);
     sprite.material.map.needsUpdate = true;
-  }
-
-  buildLobbyTrainingTarget() {
-    const target = new CharacterEntity(
-      this,
-      1,
-      false,
-      this.assets.botVariants.swat || this.assets.animatedBase,
-    );
-    const size = new THREE.Box3().setFromObject(target.model).getSize(new THREE.Vector3());
-    if (size.y > 0) target.model.scale.setScalar(1.8 / size.y);
-    target.root.name = 'lobby_training_target';
-    target.root.position.set(18.5, 0, -9.5);
-    target.root.rotation.y = -Math.PI / 2;
-    target.takeDamage = (amount) => {
-      if (target.dead) return;
-      target.health = Math.max(0, target.health - amount);
-      if (target.health === 0) {
-        target.dead = true;
-        target.hitbox.visible = false;
-        target.headHitbox.visible = false;
-        target.trainingRespawnAt = performance.now() + 1200;
-        target.play('death', false, true);
-      } else {
-        target.play('hit', false, true);
-      }
-      this.setLobbyLabel(this.lobbyTrainingLabel, `TARGET · ${Math.ceil(target.health)} HP`);
-    };
-    this.lobbyTrainingTarget = target;
-    this.lobbyTrainingLabel = this.createLobbyLabel('TARGET · 100 HP', 2.6, 30);
-    this.lobbyTrainingLabel.position.set(18.5, 2.85, -9.5);
-    this.lobbyGroup.add(target.root, this.lobbyTrainingLabel);
-    this.raycastTargets.push(...target.hitboxes);
   }
 
   updateLobbyPreview(gltf) {
@@ -2698,18 +2814,6 @@ export class Game {
       }
     }
     this.updateRemoteLobbyActors(dt);
-    if (this.lobbyTrainingTarget) {
-      const target = this.lobbyTrainingTarget;
-      if (target.dead && performance.now() >= target.trainingRespawnAt) {
-        target.dead = false;
-        target.health = GAME_CONFIG.PLAYER_MAX_HEALTH;
-        target.hitbox.visible = true;
-        target.headHitbox.visible = true;
-        target.play('idle', true, true);
-        this.setLobbyLabel(this.lobbyTrainingLabel, `TARGET · ${target.health} HP`);
-      }
-      target.update(dt);
-    }
     for (const pod of this.lobbyModePods) {
       if (pod.key === this.selectedModeKey) pod.crystal.rotation.y += dt * 1.4;
     }
@@ -2774,16 +2878,7 @@ export class Game {
     this.controls.update(dt);
     this.updatePlayer(dt);
     this.weaponSystem.update(performance.now(), dt);
-    const now = performance.now();
-    for (const bot of this.bots) {
-      const elapsed = (this.botUpdateAccumulators.get(bot) || 0) + dt;
-      if (elapsed >= this.botUpdateInterval) {
-        bot.ai.update(elapsed, now);
-        this.botUpdateAccumulators.set(bot, elapsed % this.botUpdateInterval);
-      } else {
-        this.botUpdateAccumulators.set(bot, elapsed);
-      }
-    }
+    this.updatePickups(dt);
     this.updateEntityAnimations(dt);
     this.updateRemoteGameActors(dt);
     this.zone.update(dt, this.entities);

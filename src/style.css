@@ -139,6 +139,14 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
+#medkit-count {
+  margin-top: 6px;
+  color: #86efac;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+
 .health-track {
   margin-top: 7px;
   height: 5px;
@@ -777,6 +785,7 @@ button {
 
 #touch-ads { right: 124px; bottom: 100px; }
 #touch-reload { right: 124px; bottom: 28px; }
+#touch-medkit { right: 34px; bottom: 140px; }
 #touch-jump { right: 214px; bottom: 96px; }
 #touch-crouch { right: 214px; bottom: 24px; }
 #touch-sprint { left: 166px; bottom: 52px; }
@@ -1308,6 +1317,7 @@ body.lobby-mode.weapon-test-active #hud #weapon-bar {
 body.lobby-mode #mobile-controls #touch-fire,
 body.lobby-mode #mobile-controls #touch-ads,
 body.lobby-mode #mobile-controls #touch-reload,
+body.lobby-mode #mobile-controls #touch-medkit,
 body.lobby-mode #mobile-controls #touch-jump,
 body.lobby-mode #mobile-controls #touch-crouch,
 body.lobby-mode #mobile-controls #touch-sprint {

@@ -21,6 +21,7 @@ export class UI {
           <div id="health-label">HEALTH</div>
           <div id="health-value">100</div>
           <div class="health-track"><div id="health-bar"></div></div>
+          <div id="medkit-count">MEDKITS ×0 · H TO HEAL</div>
         </div>
         <div id="crosshair"><i></i><i></i><i></i><i></i></div>
         <div id="hitmarker"><span></span><span></span><span></span><span></span></div>
@@ -43,7 +44,7 @@ export class UI {
           <strong class="lobby-brand">ZONEFALL</strong>
           <span class="lobby-tagline">TACTICAL URBAN SURVIVAL</span>
           <span id="lobby-profile-name">LOCAL OPERATOR</span>
-          <span id="lobby-instructions">WASD MOVE · USE OPERATOR ARROWS OR CLICK RACK · TEST FIRE ON DUMMY</span>
+          <span id="lobby-instructions">WASD MOVE · CLICK RACKS, MAPS, AND MODES</span>
           <span>MAP <b id="lobby-map-name">CITY AT WAR</b> · OPERATOR <b id="lobby-character-name">OPERATIVE</b></span>
           <span>MODE <b id="lobby-mode-name">ALL GUNS</b> · LOADOUT <b id="lobby-weapon-name">PISTOL</b></span>
           <span>CARRY <b id="lobby-loadout">1 PISTOL · 2 ASSAULT RIFLE</b> · SLOT <b id="lobby-slot">1</b></span>
@@ -54,7 +55,7 @@ export class UI {
           <span><small>CHANGE OPERATOR</small><strong id="lobby-character-picker-name">OPERATIVE</strong></span>
           <button id="lobby-character-next" type="button" aria-label="Next operator">›</button>
         </div>
-        <button id="lobby-deploy-button" type="button">DEPLOY SOLO</button>
+        <button id="lobby-deploy-button" type="button">FIND ONLINE MATCH</button>
       </div>
       <div id="intro-overlay">
         <div class="intro-copy">
@@ -92,6 +93,7 @@ export class UI {
         <button id="touch-fire" class="touch-action fire">FIRE</button>
         <button id="touch-ads" class="touch-action">ADS</button>
         <button id="touch-reload" class="touch-action">R</button>
+        <button id="touch-medkit" class="touch-action">MED</button>
         <button id="touch-jump" class="touch-action">JUMP</button>
         <button id="touch-crouch" class="touch-action">CROUCH</button>
         <button id="touch-sprint" class="touch-action">SPRINT</button>
@@ -154,7 +156,7 @@ export class UI {
             </label>
           </section>
           <div class="settings-actions">
-            <p>Active matches are saved automatically and resume after a browser refresh.</p>
+            <p>Online matches end if you refresh the browser or disconnect.</p>
             <button id="quit-match" type="button">QUIT MATCH · RETURN TO LOBBY</button>
           </div>
         </div>
@@ -163,6 +165,7 @@ export class UI {
     this.healthValue = document.querySelector('#health-value');
     this.healthBar = document.querySelector('#health-bar');
     this.healthLabel = document.querySelector('#health-label');
+    this.medkitCount = document.querySelector('#medkit-count');
     this.weaponName = document.querySelector('#weapon-name');
     this.ammo = document.querySelector('#ammo');
     this.weaponCategory = document.querySelector('#weapon-category');
@@ -318,6 +321,10 @@ export class UI {
     this.healthValue.textContent = value;
     this.healthBar.style.width = `${value}%`;
     this.healthLabel.textContent = value < 35 ? 'CRITICAL' : 'HEALTH';
+  }
+
+  updateMedkits(count) {
+    this.medkitCount.textContent = `MEDKITS ×${count} · H TO HEAL`;
   }
 
   updateMatch(seconds) {
@@ -477,15 +484,15 @@ export class UI {
     this.lobbyDeployButton.disabled = deploying;
     this.lobbyDeployButton.textContent = deploying
       ? 'DEPLOYING…'
-      : this.partySize > 1 ? `DEPLOY SQUAD · ${this.partySize}` : 'DEPLOY SOLO';
+      : this.partySize > 1 ? `DEPLOY ONLINE · ${this.partySize}` : 'FIND ONLINE MATCH';
   }
 
   updatePartySize(size) {
     this.partySize = size;
     if (!this.lobbyDeployButton.disabled) {
       this.lobbyDeployButton.textContent = size > 1
-        ? `DEPLOY SQUAD · ${size}`
-        : 'DEPLOY SOLO';
+        ? `DEPLOY ONLINE · ${size}`
+        : 'FIND ONLINE MATCH';
     }
   }
 

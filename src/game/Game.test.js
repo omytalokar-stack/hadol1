@@ -106,6 +106,24 @@ describe('lobby character selection', () => {
 });
 
 describe('lobby-wide deployment', () => {
+  it('does not start a match without an online party', async () => {
+    const updateLobbyHint = vi.fn();
+    const game = {
+      loading: false,
+      introActive: false,
+      started: false,
+      deploying: false,
+      profile: { id4: '1234' },
+      multiplayerMatch: null,
+      ui: { updateLobbyHint },
+    };
+
+    await Game.prototype.start.call(game);
+
+    expect(updateLobbyHint).toHaveBeenCalledWith('WAITING FOR ONLINE PLAYERS');
+    expect(game.deploying).toBe(false);
+  });
+
   it('includes every online lobby player and assigns separate battle-royale teams', () => {
     const startMatch = vi.fn(() => true);
     const game = {
@@ -235,6 +253,84 @@ describe('multiplayer match presence', () => {
   });
 });
 
+describe('match pickups', () => {
+  it('spawns exactly ten medkits and ten ammo crates across the arena', () => {
+    const pickups = [];
+    const game = {
+      multiplayerMatch: { id: 'match-1' },
+      getArenaSpawn: vi.fn((index) => new THREE.Vector3(index, 0, -index)),
+      addPickup: (pickup) => pickups.push(pickup),
+    };
+
+    Game.prototype.spawnMatchPickups.call(game);
+
+    expect(pickups).toHaveLength(20);
+    expect(pickups.filter((pickup) => pickup.kind === 'medkit')).toHaveLength(10);
+    expect(pickups.filter((pickup) => pickup.kind === 'ammo')).toHaveLength(10);
+    expect(pickups[0]).toMatchObject({
+      id: 'match-1_medkit_0',
+      kind: 'medkit',
+      position: { x: 1, y: 0, z: -1 },
+    });
+  });
+
+  it('uses a medkit only when hurt and not spectating', () => {
+    const game = {
+      started: true,
+      spectatorMode: false,
+      player: { health: 70, dead: false },
+      medkitCount: 1,
+      ui: {
+        updateMedkits: vi.fn(),
+        updateHealth: vi.fn(),
+        showKillFeed: vi.fn(),
+      },
+      updateNetworkPresence: vi.fn(),
+    };
+
+    expect(Game.prototype.useMedkit.call(game)).toBe(true);
+    expect(game.player.health).toBe(100);
+    expect(game.medkitCount).toBe(0);
+    expect(game.ui.updateMedkits).toHaveBeenCalledWith(0);
+    expect(game.ui.updateHealth).toHaveBeenCalledWith(100);
+    expect(game.updateNetworkPresence).toHaveBeenCalledWith(0, true);
+    expect(Game.prototype.useMedkit.call(game)).toBe(false);
+  });
+
+  it('drops carried supplies once when the player is eliminated', () => {
+    const addPickup = vi.fn();
+    const dropLoot = vi.fn(() => true);
+    const game = {
+      playerLootDropped: false,
+      multiplayerMatch: { id: 'match-1' },
+      profile: { id4: '1234' },
+      player: { root: { position: new THREE.Vector3(4, 2, 8) } },
+      medkitCount: 2,
+      weaponSystem: {
+        slotKeys: ['pistol'],
+        inventory: { pistol: { ammo: 8, reserve: 32 } },
+      },
+      addPickup,
+      network: { dropLoot },
+      ui: { updateMedkits: vi.fn() },
+    };
+
+    Game.prototype.dropPlayerLoot.call(game);
+    Game.prototype.dropPlayerLoot.call(game);
+
+    expect(addPickup).toHaveBeenCalledTimes(1);
+    expect(addPickup).toHaveBeenCalledWith(expect.objectContaining({
+      id: 'match-1_drop_1234',
+      kind: 'player_loot',
+      position: { x: 4, y: 2, z: 8 },
+      medkits: 2,
+      weapons: [{ key: 'pistol', ammo: 8, reserve: 32 }],
+    }));
+    expect(dropLoot).toHaveBeenCalledTimes(1);
+    expect(game.medkitCount).toBe(0);
+  });
+});
+
 describe('remote match character animation', () => {
   it('plays run and one-shot shooting animations from synchronized state', () => {
     const run = vi.fn();
@@ -279,6 +375,7 @@ describe('spectator TV', () => {
       player: { root: { visible: true } },
       activeMapRoot: { visible: true },
       entities: [],
+      pickups: new Map(),
       lobbyGroup: { visible: false },
       ui: {
         hideStart: vi.fn(),
@@ -293,6 +390,7 @@ describe('spectator TV', () => {
       lobbyVelocityY: 3,
       lobbyPlayerOnGround: false,
       updateNetworkPresence: vi.fn(),
+      dropPlayerLoot: vi.fn(),
     };
 
     vi.stubGlobal('document', { pointerLockElement: null });
@@ -325,6 +423,7 @@ describe('spectator TV', () => {
       started: true,
       activeMapRoot: { visible: true },
       bots: [],
+      pickups: new Map(),
       tvChannel: 'tactical',
       getTVTargets: () => [],
       activeMapCenter: new THREE.Vector3(),

@@ -3,7 +3,7 @@ import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { ANIMATION_MAP, GAME_CONFIG } from '../config.js';
 
 export class CharacterEntity {
-  constructor(game, team, isPlayer = false, asset = game.assets.character) {
+  constructor(game, team, isPlayer = false, asset = game.assets.animatedBase) {
     this.game = game;
     this.team = team;
     this.isPlayer = isPlayer;

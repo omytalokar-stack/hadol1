@@ -13,8 +13,10 @@ const server = createServer((request, response) => {
 });
 const sockets = new WebSocketServer({ server });
 const players = new Map();
+const matches = new Map();
 const teamLinks = new Set();
 const ID4 = /^\d{4}$/;
+const MATCH_ID = /^[a-z0-9_-]{1,64}$/i;
 
 function getTeamLinkKey(firstId4, secondId4) {
   return [firstId4, secondId4].sort().join(':');
@@ -31,6 +33,29 @@ function broadcast(message, except = null) {
   for (const socket of sockets.clients) {
     if (socket !== except) send(socket, message);
   }
+}
+
+function broadcastToMatch(match, message) {
+  for (const id4 of match.memberIds) {
+    const player = players.get(id4);
+    if (player) send(player.socket, message);
+  }
+}
+
+function isValidLootDrop(pickup, matchId, playerId4) {
+  return pickup && typeof pickup === 'object'
+    && pickup.id === `${matchId}_drop_${playerId4}`
+    && pickup.kind === 'player_loot'
+    && pickup.position
+    && [pickup.position.x, pickup.position.y, pickup.position.z].every(
+      (value) => Number.isFinite(value) && Math.abs(value) <= 5000,
+    )
+    && Number.isInteger(pickup.medkits) && pickup.medkits >= 0 && pickup.medkits <= 10
+    && Array.isArray(pickup.weapons) && pickup.weapons.length <= 2
+    && pickup.weapons.every((weapon) => weapon
+      && typeof weapon.key === 'string' && /^[a-z0-9_]{1,32}$/.test(weapon.key)
+      && Number.isInteger(weapon.ammo) && weapon.ammo >= 0 && weapon.ammo <= 500
+      && Number.isInteger(weapon.reserve) && weapon.reserve >= 0 && weapon.reserve <= 2000);
 }
 
 function removePlayer(socket) {
@@ -157,6 +182,20 @@ sockets.on('connection', (socket) => {
           spawnIndex,
         })),
       };
+      const activeMatch = {
+        memberIds: new Set(lobbyPlayers.map((player) => player.profile.id4)),
+        pickups: new Map(),
+        collected: new Map(),
+      };
+      for (const kind of ['medkit', 'ammo']) {
+        for (let index = 0; index < 10; index += 1) {
+          const pickupId = `${match.id}_${kind}_${index}`;
+          activeMatch.pickups.set(pickupId, { id: pickupId, kind });
+        }
+      }
+      matches.set(match.id, activeMatch);
+      const expiry = setTimeout(() => matches.delete(match.id), 20 * 60 * 1000);
+      expiry.unref?.();
       for (const player of lobbyPlayers) {
         send(player.socket, {
           type: 'match_start',
@@ -165,6 +204,50 @@ sockets.on('connection', (socket) => {
           sentAt: Date.now(),
         });
       }
+      return;
+    }
+
+    if (message.type === 'loot_drop') {
+      const sender = getPlayerForSocket(socket);
+      const activeMatch = MATCH_ID.test(message.matchId) ? matches.get(message.matchId) : null;
+      if (!sender || !activeMatch || !activeMatch.memberIds.has(sender.profile.id4)
+        || sender.presence.state.state !== 'spectating'
+        || sender.presence.state.dead !== true
+        || sender.presence.state.matchId !== message.matchId
+        || !isValidLootDrop(message.pickup, message.matchId, sender.profile.id4)) return;
+      if (!activeMatch.pickups.has(message.pickup.id)) {
+        activeMatch.pickups.set(message.pickup.id, message.pickup);
+      }
+      broadcastToMatch(activeMatch, {
+        type: 'loot_drop',
+        matchId: message.matchId,
+        pickup: message.pickup,
+        senderId: 'server',
+        sentAt: Date.now(),
+      });
+      return;
+    }
+
+    if (message.type === 'pickup_collect') {
+      const sender = getPlayerForSocket(socket);
+      const activeMatch = MATCH_ID.test(message.matchId) ? matches.get(message.matchId) : null;
+      const state = sender?.presence.state;
+      if (!sender || !activeMatch || !activeMatch.memberIds.has(sender.profile.id4)
+        || state.state !== 'game' || state.dead
+        || state.matchId !== message.matchId
+        || typeof message.pickupId !== 'string'
+        || !activeMatch.pickups.has(message.pickupId)) return;
+      if (!activeMatch.collected.has(message.pickupId)) {
+        activeMatch.collected.set(message.pickupId, sender.profile.id4);
+      }
+      broadcastToMatch(activeMatch, {
+        type: 'pickup_collected',
+        matchId: message.matchId,
+        pickupId: message.pickupId,
+        collectorId4: activeMatch.collected.get(message.pickupId),
+        senderId: 'server',
+        sentAt: Date.now(),
+      });
       return;
     }
 

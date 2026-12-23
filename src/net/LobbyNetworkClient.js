@@ -3,6 +3,7 @@ const HEARTBEAT_MS = 1400;
 const PROFILE_ID_PATTERN = /^\d{4}$/;
 const CHARACTER_KEY_PATTERN = /^[a-z0-9_]{1,32}$/;
 const MATCH_ID_PATTERN = /^[a-z0-9_-]{1,64}$/i;
+const PICKUP_ID_PATTERN = /^[a-z0-9_-]{1,128}$/i;
 const ANIMATION_STATES = new Set([
   'idle', 'walk', 'run', 'jump', 'fall', 'land', 'crouch', 'shoot', 'reload', 'aim',
 ]);
@@ -45,6 +46,40 @@ function normalizeState(state) {
       && CHARACTER_KEY_PATTERN.test(state.weaponKey) ? state.weaponKey : 'pistol',
     animation: ANIMATION_STATES.has(state.animation) ? state.animation : 'idle',
   };
+}
+
+function normalizePickup(pickup) {
+  if (!pickup || typeof pickup !== 'object'
+    || typeof pickup.id !== 'string' || !PICKUP_ID_PATTERN.test(pickup.id)
+    || !['medkit', 'ammo', 'player_loot'].includes(pickup.kind)
+    || !pickup.position
+    || ![pickup.position.x, pickup.position.y, pickup.position.z].every(
+      (value) => Number.isFinite(value) && Math.abs(value) <= 5000,
+    )) return null;
+
+  const normalized = {
+    id: pickup.id,
+    kind: pickup.kind,
+    position: {
+      x: pickup.position.x,
+      y: pickup.position.y,
+      z: pickup.position.z,
+    },
+  };
+  if (pickup.kind !== 'player_loot') return normalized;
+  if (!Number.isInteger(pickup.medkits) || pickup.medkits < 0 || pickup.medkits > 10
+    || !Array.isArray(pickup.weapons) || pickup.weapons.length > 2) return null;
+  const weapons = pickup.weapons.map((weapon) => {
+    if (!weapon || typeof weapon !== 'object'
+      || typeof weapon.key !== 'string' || !CHARACTER_KEY_PATTERN.test(weapon.key)
+      || !Number.isInteger(weapon.ammo) || weapon.ammo < 0 || weapon.ammo > 500
+      || !Number.isInteger(weapon.reserve) || weapon.reserve < 0 || weapon.reserve > 2000) {
+      return null;
+    }
+    return { key: weapon.key, ammo: weapon.ammo, reserve: weapon.reserve };
+  });
+  if (weapons.includes(null)) return null;
+  return { ...normalized, medkits: pickup.medkits, weapons };
 }
 
 function isValidMatch(match) {
@@ -234,6 +269,36 @@ export class LobbyNetworkClient {
     return true;
   }
 
+  dropLoot(matchId, pickup) {
+    const normalized = normalizePickup(pickup);
+    if (!this.connected || !MATCH_ID_PATTERN.test(matchId)
+      || !normalized || normalized.kind !== 'player_loot'
+      || normalized.id !== `${matchId}_drop_${this.profile?.id4}`) return false;
+    this.publish({ type: 'loot_drop', matchId, pickup: normalized });
+    if (!this.wsUrl || this.socket?.readyState !== 1) {
+      this.emit({ type: 'loot_drop', matchId, pickup: normalized });
+    }
+    return true;
+  }
+
+  collectPickup(matchId, pickupId) {
+    if (!this.connected || !MATCH_ID_PATTERN.test(matchId)
+      || typeof pickupId !== 'string' || !PICKUP_ID_PATTERN.test(pickupId)) return false;
+    if (this.wsUrl && this.socket?.readyState === 1) {
+      this.publish({ type: 'pickup_collect', matchId, pickupId });
+    } else {
+      const event = {
+        type: 'pickup_collected',
+        matchId,
+        pickupId,
+        collectorId4: this.profile.id4,
+      };
+      this.publish(event);
+      this.emit(event);
+    }
+    return true;
+  }
+
   roster() {
     this.removeStaleUsers();
     return [...this.users.values()];
@@ -270,6 +335,28 @@ export class LobbyNetworkClient {
         type: 'match_start_result',
         accepted: Boolean(message.accepted),
         reason: typeof message.reason === 'string' ? message.reason : '',
+      });
+      return;
+    }
+
+    if (message.type === 'loot_drop' && MATCH_ID_PATTERN.test(message.matchId)) {
+      const pickup = normalizePickup(message.pickup);
+      if (pickup?.kind === 'player_loot'
+        && pickup.id.startsWith(`${message.matchId}_drop_`)) {
+        this.emit({ type: 'loot_drop', matchId: message.matchId, pickup });
+      }
+      return;
+    }
+
+    if (message.type === 'pickup_collected'
+      && MATCH_ID_PATTERN.test(message.matchId)
+      && typeof message.pickupId === 'string' && PICKUP_ID_PATTERN.test(message.pickupId)
+      && PROFILE_ID_PATTERN.test(message.collectorId4)) {
+      this.emit({
+        type: 'pickup_collected',
+        matchId: message.matchId,
+        pickupId: message.pickupId,
+        collectorId4: message.collectorId4,
       });
       return;
     }

@@ -57,6 +57,18 @@ describe('weapon mode rules', () => {
     expect(system.game.ui.createWeaponBar).toHaveBeenCalledWith(system.inventory, system.slotKeys);
   });
 
+  it('caps carried reserve ammo to the relay-supported limit', () => {
+    const system = Object.create(WeaponSystem.prototype);
+    system.currentKey = 'pistol';
+    system.inventory = { pistol: { reserve: 1995 } };
+    system.game = { ui: { updateWeapon: vi.fn() } };
+
+    expect(system.addReserveAmmo('pistol', 24)).toBe(true);
+    expect(system.inventory.pistol.reserve).toBe(2000);
+    expect(system.addReserveAmmo('pistol', 24)).toBe(false);
+    expect(system.inventory.pistol.reserve).toBe(2000);
+  });
+
   it('blocks unavailable weapons and routes fist attacks to melee', () => {
     const system = Object.create(WeaponSystem.prototype);
     system.game = {

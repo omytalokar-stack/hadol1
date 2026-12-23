@@ -32,6 +32,7 @@ export class Controls {
       'touch-fire': 'fire',
       'touch-ads': 'ads',
       'touch-reload': 'reload',
+      'touch-medkit': 'medkit',
       'touch-jump': 'jump',
       'touch-crouch': 'crouch',
       'touch-sprint': 'sprint',
@@ -99,6 +100,9 @@ export class Controls {
       }
       if (action === 'reload' && !this.game.spectatorMode && !this.game.introActive) {
         this.game.weaponSystem.reload();
+      }
+      if (action === 'medkit' && this.game.started && !this.game.spectatorMode) {
+        this.game.useMedkit();
       }
       if (action === 'cover') {
         if (this.game.started && !this.game.spectatorMode) this.coverToggleQueued = true;
@@ -278,6 +282,7 @@ export class Controls {
     const fire = document.querySelector('#touch-fire');
     const ads = document.querySelector('#touch-ads');
     const reload = document.querySelector('#touch-reload');
+    const medkit = document.querySelector('#touch-medkit');
     const jump = document.querySelector('#touch-jump');
     const crouch = document.querySelector('#touch-crouch');
     const sprint = document.querySelector('#touch-sprint');
@@ -333,7 +338,7 @@ export class Controls {
     aim.addEventListener('pointerup', resetAim);
     aim.addEventListener('pointercancel', resetAim);
 
-    for (const button of [fire, ads, reload, jump, crouch, sprint, cover]) {
+    for (const button of [fire, ads, reload, medkit, jump, crouch, sprint, cover]) {
       button.addEventListener('pointerdown', (event) => {
         event.preventDefault();
         this.performTouchAction(button.dataset.action, true);
@@ -353,6 +358,8 @@ export class Controls {
       this.game.weaponSystem.setADS(active);
     } else if (action === 'reload' && active) {
       this.game.weaponSystem.reload();
+    } else if (action === 'medkit' && active) {
+      this.game.useMedkit();
     } else if (action === 'jump' && active) {
       if (flying) this.touchFlyUp = true;
       else this.jumpQueued = true;
@@ -411,6 +418,7 @@ export class Controls {
         crouch: 'KeyC',
         sprint: 'ShiftLeft',
         reload: 'KeyR',
+        medkit: 'KeyH',
         cover: 'KeyE',
       };
       const version = localStorage.getItem('zonefall.controlVersion');
@@ -438,6 +446,7 @@ export class Controls {
       crouch: 'KeyC',
       sprint: 'ShiftLeft',
       reload: 'KeyR',
+      medkit: 'KeyH',
       cover: 'KeyE',
     };
     this.saveSettings();
@@ -502,6 +511,7 @@ export class Controls {
       crouch: 'Crouch',
       sprint: 'Sprint',
       reload: 'Reload',
+      medkit: 'Use medkit',
       cover: 'Enter / exit cover',
     };
     this.settingsUI.pcBindingList.innerHTML = '';
@@ -519,11 +529,12 @@ export class Controls {
 
   renderTouchBindings() {
     if (!this.settingsUI) return;
-    const actions = ['fire', 'ads', 'reload', 'jump', 'crouch', 'sprint', 'cover'];
+    const actions = ['fire', 'ads', 'reload', 'medkit', 'jump', 'crouch', 'sprint', 'cover'];
     const labels = {
       'touch-fire': 'Fire',
       'touch-ads': 'ADS',
       'touch-reload': 'Reload',
+      'touch-medkit': 'Medkit',
       'touch-jump': 'Jump',
       'touch-crouch': 'Crouch',
       'touch-sprint': 'Sprint',
@@ -550,6 +561,7 @@ export class Controls {
       fire: 'FIRE',
       ads: 'ADS',
       reload: 'R',
+      medkit: 'MED',
       jump: 'JUMP',
       crouch: 'CROUCH',
       sprint: 'SPRINT',

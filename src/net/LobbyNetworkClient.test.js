@@ -120,6 +120,50 @@ describe('local multiplayer transport', () => {
     }]);
   });
 
+  it('validates and relays player loot and pickup collection events locally', () => {
+    const client = new LobbyNetworkClient();
+    const events = [];
+    clients.push(client);
+    client.connect({ nickname: 'One', id4: '1234' });
+    client.subscribe((event) => events.push(event));
+
+    expect(client.dropLoot('match-1', {
+      id: 'match-1_drop_1234',
+      kind: 'player_loot',
+      position: { x: 1, y: 2, z: 3 },
+      medkits: 2,
+      weapons: [{ key: 'pistol', ammo: 8, reserve: 24 }],
+    })).toBe(true);
+    expect(client.collectPickup('match-1', 'match-1_medkit_0')).toBe(true);
+    expect(client.dropLoot('match-1', {
+      id: 'match-1_drop_5678',
+      kind: 'player_loot',
+      position: { x: 1, y: 2, z: 3 },
+      medkits: 0,
+      weapons: [],
+    })).toBe(false);
+
+    expect(events).toEqual([
+      {
+        type: 'loot_drop',
+        matchId: 'match-1',
+        pickup: {
+          id: 'match-1_drop_1234',
+          kind: 'player_loot',
+          position: { x: 1, y: 2, z: 3 },
+          medkits: 2,
+          weapons: [{ key: 'pistol', ammo: 8, reserve: 24 }],
+        },
+      },
+      {
+        type: 'pickup_collected',
+        matchId: 'match-1',
+        pickupId: 'match-1_medkit_0',
+        collectorId4: '1234',
+      },
+    ]);
+  });
+
   it('rejects malformed match and damage messages', () => {
     const client = new LobbyNetworkClient();
     clients.push(client);

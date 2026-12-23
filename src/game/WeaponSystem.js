@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { GAME_CONFIG, GAME_MODES, WEAPON_CONFIG } from '../config.js';
 
+const MAX_RESERVE_AMMO = 2000;
+
 export class WeaponSystem {
   constructor(game) {
     this.game = game;
@@ -44,6 +46,16 @@ export class WeaponSystem {
       ammo: config.magazineSize,
       reserve: config.magazineSize * 4,
     };
+  }
+
+  addReserveAmmo(key, amount) {
+    const state = this.inventory[key];
+    if (!state || !Number.isInteger(amount) || amount <= 0) return false;
+    const added = Math.min(amount, MAX_RESERVE_AMMO - state.reserve);
+    if (added <= 0) return false;
+    state.reserve += added;
+    if (key === this.currentKey) this.game.ui.updateWeapon(key, state);
+    return true;
   }
 
   replaceSlot(slot, key) {
