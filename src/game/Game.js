@@ -655,11 +655,11 @@ export class Game {
   updatePickups(dt) {
     for (const pickup of this.pickups.values()) {
       pickup.elapsed += dt;
-      pickup.root.rotation.y += dt * 0.65;
-      pickup.root.position.y = pickup.baseY + Math.sin(pickup.elapsed * 2.2) * 0.07;
+      pickup.root.rotation.y += dt * 1.15;
+      pickup.root.position.y = pickup.baseY + Math.sin(pickup.elapsed * 3.2) * 0.05;
       if (!this.started || this.spectatorMode || this.player?.dead || pickup.pending
         || performance.now() < pickup.retryAt || !this.player) continue;
-      if (this.player.root.position.distanceToSquared(pickup.root.position) > 2.25) continue;
+      if (this.player.root.position.distanceToSquared(pickup.root.position) > 10.24) continue;
       pickup.pending = true;
       if (!this.network?.collectPickup(this.multiplayerMatch.id, pickup.id)) {
         pickup.pending = false;
@@ -673,7 +673,7 @@ export class Game {
     if (pickup.kind === 'medkit') {
       this.medkitCount = Math.min(10, this.medkitCount + 1);
       this.ui.updateMedkits(this.medkitCount);
-      this.ui.showKillFeed('MEDKIT COLLECTED · PRESS H TO HEAL');
+      this.ui.showKillFeed('MEDKIT COLLECTED · PRESS 7 TO HEAL');
       return;
     }
     if (pickup.kind === 'ammo') {
@@ -682,6 +682,13 @@ export class Game {
         this.weaponSystem.currentKey,
         state.config.magazineSize * 2,
       )) return;
+      const needed = state.config.magazineSize - state.ammo;
+      if (needed > 0 && state.reserve > 0) {
+        const loaded = Math.min(needed, state.reserve);
+        state.reserve -= loaded;
+        state.ammo += loaded;
+        this.ui.updateWeapon(this.weaponSystem.currentKey, state);
+      }
       this.ui.showKillFeed(`${state.config.label.toUpperCase()} AMMO COLLECTED`);
       return;
     }

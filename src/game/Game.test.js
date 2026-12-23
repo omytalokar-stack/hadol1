@@ -297,6 +297,35 @@ describe('match pickups', () => {
     expect(Game.prototype.useMedkit.call(game)).toBe(false);
   });
 
+  it('loads ammo directly into the current gun when collecting an ammo crate', () => {
+    const state = {
+      ammo: 4,
+      reserve: 20,
+      config: { magazineSize: 12, label: 'Pistol' },
+    };
+    const game = {
+      medkitCount: 0,
+      weaponSystem: {
+        currentKey: 'pistol',
+        inventory: { pistol: state },
+        addReserveAmmo: vi.fn(() => {
+          state.reserve += 24;
+          return true;
+        }),
+      },
+      ui: {
+        updateWeapon: vi.fn(),
+        showKillFeed: vi.fn(),
+      },
+    };
+
+    Game.prototype.applyPickup.call(game, { kind: 'ammo' });
+
+    expect(state.ammo).toBe(12);
+    expect(state.reserve).toBe(36);
+    expect(game.ui.updateWeapon).toHaveBeenCalledWith('pistol', state);
+  });
+
   it('drops carried supplies once when the player is eliminated', () => {
     const addPickup = vi.fn();
     const dropLoot = vi.fn(() => true);

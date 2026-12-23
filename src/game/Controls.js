@@ -418,12 +418,12 @@ export class Controls {
         crouch: 'KeyC',
         sprint: 'ShiftLeft',
         reload: 'KeyR',
-        medkit: 'KeyH',
+        medkit: 'Digit7',
         cover: 'KeyE',
       };
       const version = localStorage.getItem('zonefall.controlVersion');
-      if (version !== '2') {
-        localStorage.setItem('zonefall.controlVersion', '2');
+      if (version !== '3') {
+        localStorage.setItem('zonefall.controlVersion', '3');
         localStorage.setItem('zonefall.pcBindings', JSON.stringify(defaults));
         return defaults;
       }
@@ -446,7 +446,7 @@ export class Controls {
       crouch: 'KeyC',
       sprint: 'ShiftLeft',
       reload: 'KeyR',
-      medkit: 'KeyH',
+      medkit: 'Digit7',
       cover: 'KeyE',
     };
     this.saveSettings();

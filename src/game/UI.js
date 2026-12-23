@@ -21,7 +21,7 @@ export class UI {
           <div id="health-label">HEALTH</div>
           <div id="health-value">100</div>
           <div class="health-track"><div id="health-bar"></div></div>
-          <div id="medkit-count">MEDKITS ×0 · H TO HEAL</div>
+          <div id="medkit-count">MEDKITS ×0 · 7 TO HEAL</div>
         </div>
         <div id="crosshair"><i></i><i></i><i></i><i></i></div>
         <div id="hitmarker"><span></span><span></span><span></span><span></span></div>
@@ -324,7 +324,7 @@ export class UI {
   }
 
   updateMedkits(count) {
-    this.medkitCount.textContent = `MEDKITS ×${count} · H TO HEAL`;
+    this.medkitCount.textContent = `MEDKITS ×${count} · 7 TO HEAL`;
   }
 
   updateMatch(seconds) {
