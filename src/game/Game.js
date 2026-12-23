@@ -252,7 +252,6 @@ export class Game {
 
   async load() {
     try {
-      await this.assets.load();
       this.profile = readLocalProfile();
       this.pendingMatchSession = this.profile ? readMatchSession() : null;
       if (this.pendingMatchSession) {
@@ -266,6 +265,9 @@ export class Game {
           this.pendingMatchSession.selectedSlot
         ];
       }
+      const weaponKeys = this.pendingMatchSession?.slotKeys
+        || GAME_CONFIG.STARTING_WEAPONS.slice(0, GAME_CONFIG.PLAYER_WEAPON_SLOTS);
+      await this.assets.loadLobbyCore(this.selectedCharacterKey, weaponKeys);
       this.buildLobby();
       this.weaponSystem.initialize();
       if (this.pendingMatchSession) this.restoreWeaponLoadout(this.pendingMatchSession);
@@ -279,8 +281,6 @@ export class Game {
         this.activeModeConfig.label,
       );
       this.selectLobbyWeapon(this.selectedWeaponKey);
-      const selectedMap = await this.assets.loadMap(MAP_CATALOG[this.selectedMapIndex].key);
-      this.updateLobbyPreview(selectedMap);
       this.loading = false;
       this.ui.matchStatus.textContent = 'READY';
       this.animate();
@@ -292,11 +292,85 @@ export class Game {
         clearMatchSession();
         this.ui.showProfilePrompt(createProfileDraft());
       }
+      this.loadDeferredAssets();
     } catch (error) {
       console.error(error);
       this.ui.matchStatus.textContent = 'ASSET LOAD FAILED';
       this.ui.showEnd(false, 'A local GLB asset could not be loaded. Check the browser console.');
     }
+  }
+
+  loadDeferredAssets() {
+    this.assets.loadGameAssets().then(() => {
+      this.refreshLobbyCharacterDisplays();
+      this.refreshLobbyWeaponDisplays();
+      this.refreshLobbyTrainingTarget();
+      this.weaponSystem.switchTo(this.weaponSystem.currentKey);
+      this.syncRemoteLobbyActors();
+    }).catch((error) => {
+      console.error('Unable to load additional character and weapon assets.', error);
+      this.ui.updateLobbyHint('SOME MODELS FAILED TO LOAD · DEPLOY TO RETRY');
+    });
+  }
+
+  refreshLobbyCharacterDisplays() {
+    for (const display of this.lobbyCharacterDisplays) {
+      const asset = this.assets.playableCharacters[display.definition.assetKey];
+      if (!asset || display.character.asset === asset) continue;
+
+      const previous = display.character;
+      const position = previous.root.position.clone();
+      const yaw = previous.root.rotation.y;
+      previous.mixer.stopAllAction();
+      previous.root.removeFromParent();
+      display.character = this.createLobbyCharacterEntity(
+        display.definition,
+        position,
+        yaw,
+        asset,
+      );
+    }
+    this.updateLobbySelectionVisuals();
+  }
+
+  createLobbyCharacterEntity(definition, position, yaw, asset) {
+    const character = new CharacterEntity(this, 0, false, asset);
+    for (const hitbox of character.hitboxes) {
+      character.root.remove(hitbox);
+      hitbox.geometry.dispose();
+      hitbox.material.dispose();
+    }
+    character.model.scale.setScalar(1);
+    const size = this.getCharacterGeometryBounds(character.model).getSize(new THREE.Vector3());
+    if (size.y > 0) character.model.scale.setScalar(2.05 / size.y);
+    character.root.position.copy(position);
+    character.root.rotation.y = yaw;
+    character.root.userData.lobbyInteraction = { type: 'character', key: definition.key };
+    this.lobbyGroup.add(character.root);
+    return character;
+  }
+
+  refreshLobbyWeaponDisplays() {
+    const keys = Object.keys(WEAPON_CONFIG);
+    for (const slot of this.lobbyWeaponSlots) {
+      const exists = this.lobbyWeaponObjects.some(
+        (display) => display.userData.lobbyInteraction?.key === slot.key,
+      );
+      if (exists) continue;
+      const index = keys.indexOf(slot.key);
+      this.createLobbyWeaponDisplay(slot.key, 3.5 - index * 1.86);
+    }
+  }
+
+  refreshLobbyTrainingTarget() {
+    if (!this.lobbyTrainingTarget || this.lobbyTrainingTarget.asset === this.assets.botVariants.swat) return;
+    const previous = this.lobbyTrainingTarget;
+    this.raycastTargets = this.raycastTargets.filter((target) => !previous.hitboxes.includes(target));
+    previous.mixer.stopAllAction();
+    previous.root.removeFromParent();
+    this.lobbyTrainingTarget = null;
+    this.lobbyTrainingLabel?.removeFromParent();
+    this.buildLobbyTrainingTarget();
   }
 
   buildMap(gltf, definition) {
@@ -588,7 +662,8 @@ export class Game {
     const definition = MAP_CATALOG[this.selectedMapIndex];
     this.ui.updateLobbyHint('DEPLOY SEQUENCE STARTING');
     try {
-      const [gltf] = await Promise.all([
+      const [, gltf] = await Promise.all([
+        this.assets.loadGameAssets(),
         this.assets.loadMap(definition.key),
         this.restoringMatch ? Promise.resolve() : this.playLobbyDeployCutscene(),
       ]);
@@ -1234,8 +1309,10 @@ export class Game {
       const character = PLAYABLE_CHARACTERS.find(
         (item) => item.key === user.state.characterKey,
       ) || PLAYABLE_CHARACTERS[0];
+      const characterAsset = this.assets.playableCharacters[character.assetKey]
+        || this.assets.animatedBase;
       let actor = this.remoteLobbyActors.get(user.profile.id4);
-      if (!actor || actor.characterKey !== character.key) {
+      if (!actor || actor.characterKey !== character.key || actor.entity.asset !== characterAsset) {
         if (actor) this.removeRemoteLobbyActor(actor);
         actor = this.createRemoteLobbyActor(user, character);
         this.remoteLobbyActors.set(user.profile.id4, actor);
@@ -1431,7 +1508,7 @@ export class Game {
       this,
       0,
       false,
-      this.assets.playableCharacters[character.assetKey],
+      this.assets.playableCharacters[character.assetKey] || this.assets.animatedBase,
     );
     for (const hitbox of entity.hitboxes) {
       entity.root.remove(hitbox);
@@ -1753,31 +1830,7 @@ export class Game {
       accent.position.set(20.74, 1.35, z);
       this.lobbyGroup.add(accent);
 
-      const model = this.weaponSystem.createWeaponModel(key);
-      if (model) {
-        model.scale.multiplyScalar(1.2);
-        const display = new THREE.Group();
-        display.position.set(21.3, 1.58, z);
-        display.add(model);
-        model.traverse((object) => {
-          if (!object.isMesh) return;
-          object.userData.lobbyWeaponKey = key;
-          object.castShadow = true;
-          object.receiveShadow = true;
-          object.material = Array.isArray(object.material)
-            ? object.material.map((material) => material.clone())
-            : object.material.clone();
-          for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
-            if (!material.emissive) continue;
-            material.emissive.setHex(0x263e50);
-            material.emissiveIntensity = 0.55;
-          }
-        });
-        this.lobbyGroup.add(display);
-        this.lobbyWeaponObjects.push(display);
-        display.userData.lobbyInteraction = { type: 'weapon', key };
-        this.lobbyInteractables.push(display);
-      }
+      this.createLobbyWeaponDisplay(key, z);
       this.lobbyWeaponSlots.push({ key, base, accent });
       const label = this.createLobbyLabel(WEAPON_CONFIG[key].label.toUpperCase(), 1.55, 27);
       label.position.set(20.55, 2.62, z + 0.7);
@@ -1854,24 +1907,30 @@ export class Game {
       standRing.position.set(position.x, 0.37, position.z);
       this.lobbyGroup.add(standRing);
 
-      const character = new CharacterEntity(this, 0, false, this.assets.playableCharacters[definition.assetKey]);
-      for (const hitbox of character.hitboxes) {
-        character.root.remove(hitbox);
-        hitbox.geometry.dispose();
-        hitbox.material.dispose();
-      }
-      character.model.scale.setScalar(1);
-      const size = this.getCharacterGeometryBounds(character.model).getSize(new THREE.Vector3());
-      if (size.y > 0) character.model.scale.setScalar(2.05 / size.y);
-      character.root.position.set(position.x, 0.36, position.z);
-      character.root.rotation.y = Math.atan2(this.camera.position.x - position.x, this.camera.position.z - position.z);
-      character.root.userData.lobbyInteraction = { type: 'character', key: definition.key };
-      this.lobbyGroup.add(character.root);
+      const characterPosition = new THREE.Vector3(position.x, 0.36, position.z);
+      const characterYaw = Math.atan2(
+        this.camera.position.x - position.x,
+        this.camera.position.z - position.z,
+      );
+      const characterAsset = this.assets.playableCharacters[definition.assetKey]
+        || this.assets.animatedBase;
+      const character = this.createLobbyCharacterEntity(
+        definition,
+        characterPosition,
+        characterYaw,
+        characterAsset,
+      );
       this.lobbyInteractables.push(character.root, stand);
       const label = this.createLobbyLabel(definition.label, 1.5);
       label.position.set(position.x, 2.7, position.z);
       this.lobbyGroup.add(label);
-      this.lobbyCharacterDisplays.push({ definition, character, stand, standRing });
+      this.lobbyCharacterDisplays.push({
+        definition,
+        character,
+        stand,
+        standRing,
+        position: characterPosition,
+      });
     }
 
     const modeHub = new THREE.Vector3(12, 0, 0.5);
@@ -2478,7 +2537,12 @@ export class Game {
   }
 
   buildLobbyTrainingTarget() {
-    const target = new CharacterEntity(this, 1, false, this.assets.botVariants.swat);
+    const target = new CharacterEntity(
+      this,
+      1,
+      false,
+      this.assets.botVariants.swat || this.assets.animatedBase,
+    );
     const size = new THREE.Box3().setFromObject(target.model).getSize(new THREE.Vector3());
     if (size.y > 0) target.model.scale.setScalar(1.8 / size.y);
     target.root.name = 'lobby_training_target';
@@ -2529,6 +2593,34 @@ export class Game {
     this.lobbyPreviewRoot.position.set(4.5, 1.5, 0.5);
     this.lobbyPreviewRoot.add(previewModel);
     this.lobbyGroup.add(this.lobbyPreviewRoot);
+  }
+
+  createLobbyWeaponDisplay(key, z) {
+    const model = this.weaponSystem.createWeaponModel(key);
+    if (!model) return null;
+    model.scale.multiplyScalar(1.2);
+    const display = new THREE.Group();
+    display.position.set(21.3, 1.58, z);
+    display.add(model);
+    model.traverse((object) => {
+      if (!object.isMesh) return;
+      object.userData.lobbyWeaponKey = key;
+      object.castShadow = true;
+      object.receiveShadow = true;
+      object.material = Array.isArray(object.material)
+        ? object.material.map((material) => material.clone())
+        : object.material.clone();
+      for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+        if (!material.emissive) continue;
+        material.emissive.setHex(0x263e50);
+        material.emissiveIntensity = 0.55;
+      }
+    });
+    display.userData.lobbyInteraction = { type: 'weapon', key };
+    this.lobbyGroup.add(display);
+    this.lobbyWeaponObjects.push(display);
+    this.lobbyInteractables.push(display);
+    return display;
   }
 
   updateLobbyWeaponSelection() {
