@@ -24,6 +24,9 @@ export class Controls {
     this.touchLookActive = false;
     this.touchLookPointer = null;
     this.touchLookLast = new THREE.Vector2();
+    this.fireStickPointer = null;
+    this.fireStickOrigin = new THREE.Vector2();
+    this.fireStickLast = new THREE.Vector2();
     this.joystickPointer = null;
     this.joystickOrigin = new THREE.Vector2();
     this.joystickVector = new THREE.Vector2();
@@ -203,6 +206,7 @@ export class Controls {
     this.joystickPointer = null;
     this.touchLookPointer = null;
     this.touchLookActive = false;
+    this.resetFireStick();
     const knob = document.querySelector('#joystick-knob');
     if (knob) knob.style.transform = 'translate(0, 0)';
   }
@@ -261,6 +265,7 @@ export class Controls {
     this.joystickVector.set(0, 0);
     this.touchLookActive = false;
     this.touchLookPointer = null;
+    this.resetFireStick();
     const knob = document.querySelector('#joystick-knob');
     if (knob) knob.style.transform = 'translate(0, 0)';
     if (active) {
@@ -341,12 +346,57 @@ export class Controls {
     for (const button of [fire, ads, reload, medkit, jump, crouch, sprint, cover]) {
       button.addEventListener('pointerdown', (event) => {
         event.preventDefault();
+        if (button === fire && button.dataset.action === 'fire') {
+          fire.setPointerCapture(event.pointerId);
+          this.startFireStick(event);
+        }
         this.performTouchAction(button.dataset.action, true);
       });
-      button.addEventListener('pointerup', () => this.performTouchAction(button.dataset.action, false));
-      button.addEventListener('pointercancel', () => this.performTouchAction(button.dataset.action, false));
+      button.addEventListener('pointerup', (event) => {
+        this.performTouchAction(button.dataset.action, false);
+        if (button === fire) this.resetFireStick(event);
+      });
+      button.addEventListener('pointercancel', (event) => {
+        this.performTouchAction(button.dataset.action, false);
+        if (button === fire) this.resetFireStick(event);
+      });
     }
+    fire.addEventListener('pointermove', (event) => this.moveFireStick(event));
     this.applyTouchMapping();
+  }
+
+  startFireStick(event) {
+    this.fireStickPointer = event.pointerId;
+    this.fireStickOrigin.set(event.clientX, event.clientY);
+    this.fireStickLast.set(event.clientX, event.clientY);
+    const knob = document.querySelector('#fire-stick-knob');
+    if (knob) knob.style.transform = 'translate(0, 0)';
+  }
+
+  moveFireStick(event) {
+    if (event.pointerId !== this.fireStickPointer) return;
+    const dx = event.clientX - this.fireStickOrigin.x;
+    const dy = event.clientY - this.fireStickOrigin.y;
+    const length = Math.hypot(dx, dy);
+    const max = 30;
+    const scale = length > max ? max / length : 1;
+    const knob = document.querySelector('#fire-stick-knob');
+    if (knob) knob.style.transform = `translate(${dx * scale}px, ${dy * scale}px)`;
+
+    const deltaX = event.clientX - this.fireStickLast.x;
+    const deltaY = event.clientY - this.fireStickLast.y;
+    const lookScale = 0.006 * this.touchSettings.lookSensitivity;
+    this.yaw -= deltaX * lookScale;
+    this.pitch -= deltaY * lookScale * (this.touchSettings.invertLook ? -1 : 1);
+    this.pitch = THREE.MathUtils.clamp(this.pitch, -1.48, 1.48);
+    this.fireStickLast.set(event.clientX, event.clientY);
+  }
+
+  resetFireStick(event) {
+    if (event && event.pointerId !== this.fireStickPointer) return;
+    this.fireStickPointer = null;
+    const knob = document.querySelector('#fire-stick-knob');
+    if (knob) knob.style.transform = 'translate(0, 0)';
   }
 
   performTouchAction(action, active) {
@@ -571,7 +621,13 @@ export class Controls {
       const button = document.querySelector(`#${buttonId}`);
       if (!button) continue;
       button.dataset.action = action;
-      button.textContent = labels[action];
+      if (buttonId === 'touch-fire' && action === 'fire') {
+        button.classList.add('fire-stick');
+        button.innerHTML = '<span class="fire-stick-label">DRAG · FIRE</span><span id="fire-stick-knob" aria-hidden="true"></span>';
+      } else {
+        button.classList.remove('fire-stick');
+        button.textContent = labels[action];
+      }
     }
   }
 

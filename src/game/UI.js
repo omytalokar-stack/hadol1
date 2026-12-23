@@ -92,7 +92,7 @@ export class UI {
       <div id="mobile-controls">
         <div id="joystick"><div id="joystick-knob"></div></div>
         <div id="aim-pad"></div>
-        <button id="touch-fire" class="touch-action fire">FIRE</button>
+        <button id="touch-fire" class="touch-action fire" aria-label="Drag to aim and hold to fire">FIRE</button>
         <button id="touch-ads" class="touch-action">ADS</button>
         <button id="touch-reload" class="touch-action">R</button>
         <button id="touch-medkit" class="touch-action">MED</button>
