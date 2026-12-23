@@ -43,6 +43,8 @@ export class LobbyNetworkClient {
     this.state = normalizeState({ state: 'lobby' });
     this.channel = null;
     this.socket = null;
+    this.reconnectTimer = null;
+    this.reconnectAttempt = 0;
     this.heartbeat = null;
     this.users = new Map();
     this.invited = new Map();
@@ -59,6 +61,7 @@ export class LobbyNetworkClient {
     this.senderId = globalThis.crypto?.randomUUID?.();
     if (!this.senderId) throw new Error('Secure browser identity generation is unavailable.');
     this.connected = true;
+    this.reconnectAttempt = 0;
 
     if (typeof BroadcastChannel !== 'undefined') {
       this.channel = this.channelFactory(this.channelName);
@@ -78,9 +81,15 @@ export class LobbyNetworkClient {
   }
 
   connectWebSocket() {
-    this.socket = new this.WebSocketImpl(this.wsUrl);
-    this.socket.addEventListener('open', () => this.publishPresence());
-    this.socket.addEventListener('message', (event) => {
+    if (!this.connected || !this.WebSocketImpl) return;
+    const socket = new this.WebSocketImpl(this.wsUrl);
+    this.socket = socket;
+    socket.addEventListener('open', () => {
+      if (!this.connected || this.socket !== socket) return;
+      this.reconnectAttempt = 0;
+      this.publishPresence();
+    });
+    socket.addEventListener('message', (event) => {
       let message;
       try {
         message = JSON.parse(event.data);
@@ -91,9 +100,24 @@ export class LobbyNetworkClient {
       }
       this.receive(message, 'server');
     });
-    this.socket.addEventListener('error', () => {
-      console.warn('Multiplayer WebSocket is unavailable; local BroadcastChannel remains active.');
+    socket.addEventListener('error', () => {
+      console.warn('Multiplayer relay connection failed; waiting to retry.');
     });
+    socket.addEventListener('close', () => {
+      if (this.socket !== socket) return;
+      this.socket = null;
+      this.scheduleWebSocketReconnect();
+    });
+  }
+
+  scheduleWebSocketReconnect() {
+    if (!this.connected || this.reconnectTimer !== null) return;
+    const delay = Math.min(1000 * (2 ** this.reconnectAttempt), 10000);
+    this.reconnectAttempt += 1;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.connectWebSocket();
+    }, delay);
   }
 
   subscribe(listener) {
@@ -247,13 +271,15 @@ export class LobbyNetworkClient {
   close() {
     if (!this.connected) return;
     this.publish({ type: 'leave', id4: this.profile.id4 });
+    this.connected = false;
     clearInterval(this.heartbeat);
     this.heartbeat = null;
+    clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
     this.channel?.close();
     this.channel = null;
     this.socket?.close();
     this.socket = null;
-    this.connected = false;
     for (const timeout of this.pendingInvites.values()) clearTimeout(timeout);
     this.pendingInvites.clear();
     this.users.clear();

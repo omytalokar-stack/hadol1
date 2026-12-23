@@ -1,10 +1,47 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LobbyNetworkClient } from './LobbyNetworkClient.js';
 
 const clients = [];
 
+class FakeWebSocket {
+  static instances = [];
+
+  constructor(url) {
+    this.url = url;
+    this.readyState = 0;
+    this.listeners = new Map();
+    this.sent = [];
+    FakeWebSocket.instances.push(this);
+  }
+
+  addEventListener(type, listener) {
+    const listeners = this.listeners.get(type) || [];
+    listeners.push(listener);
+    this.listeners.set(type, listeners);
+  }
+
+  dispatch(type, event = {}) {
+    for (const listener of this.listeners.get(type) || []) listener(event);
+  }
+
+  open() {
+    this.readyState = 1;
+    this.dispatch('open');
+  }
+
+  send(message) {
+    this.sent.push(JSON.parse(message));
+  }
+
+  close() {
+    this.readyState = 3;
+    this.dispatch('close');
+  }
+}
+
 afterEach(() => {
   for (const client of clients.splice(0)) client.close();
+  vi.useRealTimers();
 });
 
 describe('local multiplayer transport', () => {
@@ -37,5 +74,33 @@ describe('local multiplayer transport', () => {
     first.setTeamUp('5678', true);
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(teams).toEqual([true]);
+  });
+});
+
+describe('WebSocket multiplayer transport', () => {
+  it('reconnects after the relay drops and republishes presence', async () => {
+    vi.useFakeTimers();
+    FakeWebSocket.instances = [];
+    const client = new LobbyNetworkClient({
+      wsUrl: 'wss://relay.example',
+      WebSocketImpl: FakeWebSocket,
+    });
+    clients.push(client);
+
+    client.connect({ nickname: 'One', id4: '1234' });
+    FakeWebSocket.instances[0].close();
+
+    await vi.advanceTimersByTimeAsync(999);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+
+    const reconnectedSocket = FakeWebSocket.instances[1];
+    reconnectedSocket.open();
+    expect(reconnectedSocket.sent.map((message) => message.type)).toContain('presence');
+
+    client.close();
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(FakeWebSocket.instances).toHaveLength(2);
   });
 });

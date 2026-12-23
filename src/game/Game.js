@@ -1006,7 +1006,8 @@ export class Game {
   connectLocalProfile(profile) {
     this.ui.updateProfileLabel(profile);
     this.network = new LobbyNetworkClient({
-      wsUrl: import.meta.env.VITE_WS_URL || '',
+      wsUrl: import.meta.env.VITE_WS_URL
+        || (import.meta.env.PROD ? 'wss://hadol1-lobby-relay.onrender.com' : ''),
     });
     this.network.subscribe((event) => this.handleNetworkEvent(event));
     this.network.connect(profile);
