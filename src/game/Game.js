@@ -1546,6 +1546,7 @@ export class Game {
       actor.entity.team = user.state.team;
       actor.entity.health = user.state.health;
       actor.targetYaw = user.state.yaw;
+      actor.targetPitch = user.state.pitch;
       actor.animation = user.state.animation;
       actor.moving = user.state.moving;
       actor.crouching = user.state.crouching;
@@ -1623,6 +1624,7 @@ export class Game {
       weaponKey,
       targetPosition: position.clone(),
       targetYaw: user.state.yaw,
+      targetPitch: user.state.pitch,
       animation: user.state.animation,
       moving: user.state.moving,
       crouching: user.state.crouching,
@@ -1671,9 +1673,33 @@ export class Game {
       else if (action === 'walk' || actor.moving) actor.entity.play('walk', true);
       else if (action === 'aim' || actor.aiming) actor.entity.playCombat(false, true);
       else actor.entity.playCombat(false, false);
+      if (action === 'shoot') this.showRemoteShot(actor);
       actor.lastAnimation = action;
       actor.entity.update(dt);
     }
+  }
+
+  showRemoteShot(actor) {
+    const now = performance.now();
+    const fireRate = WEAPON_CONFIG[actor.weaponKey]?.fireRate || 5;
+    if (now - (actor.lastShotEffectAt || 0) < 1000 / fireRate) return;
+    actor.lastShotEffectAt = now;
+
+    const yaw = actor.entity.root.rotation.y;
+    const pitch = actor.targetPitch || 0;
+    const forward = new THREE.Vector3(
+      Math.sin(yaw) * Math.cos(pitch),
+      Math.sin(pitch),
+      Math.cos(yaw) * Math.cos(pitch),
+    );
+    const origin = actor.entity.root.position.clone()
+      .add(new THREE.Vector3(0, 1.3, 0))
+      .addScaledVector(forward, 0.35);
+    this.effects.addTracer(
+      origin,
+      origin.clone().addScaledVector(forward, 24),
+      0xffb347,
+    );
   }
 
   createRemoteLobbyActor(user, character) {
@@ -1871,6 +1897,11 @@ export class Game {
       : this.camera.position;
     const now = performance.now();
     const moving = Boolean(this.controls.moveForward || this.controls.moveRight);
+    const characterYaw = !this.started
+      ? this.controls.yaw
+      : this.coverMode && this.player
+        ? this.player.root.rotation.y
+        : this.controls.yaw + Math.PI;
     const airborne = !this.playerOnGround
       || (this.activeModeConfig?.flight && (this.controls.flyUp || this.controls.flyDown));
     const animation = this.player?.dead
@@ -1887,7 +1918,7 @@ export class Game {
       state: this.started ? this.spectatorMode ? 'spectating' : 'game' : 'lobby',
       mapKey: this.started ? MAP_CATALOG[this.selectedMapIndex].key : null,
       position: position ? { x: position.x, y: position.y, z: position.z } : null,
-      yaw: this.controls.yaw,
+      yaw: Math.atan2(Math.sin(characterYaw), Math.cos(characterYaw)),
       pitch: this.controls.pitch,
       teamUp: this.teamUpIds.size > 0,
       characterKey: this.selectedCharacterKey,

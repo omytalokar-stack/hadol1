@@ -194,6 +194,7 @@ describe('multiplayer match presence', () => {
       state: 'lobby',
       matchId: null,
       position: { x: 1, y: 2, z: 3 },
+      yaw: 0,
     }));
   });
 
@@ -242,6 +243,7 @@ describe('multiplayer match presence', () => {
       state: 'game',
       mapKey: 'city',
       matchId: 'match-1',
+      yaw: Math.atan2(Math.sin(1.2 + Math.PI), Math.cos(1.2 + Math.PI)),
       team: 1,
       health: 81,
       position: { x: 5, y: 1, z: -3 },
@@ -450,6 +452,9 @@ describe('remote match character animation', () => {
       },
       targetPosition: new THREE.Vector3(2, 0, 3),
       targetYaw: 1,
+      targetPitch: 0.1,
+      weaponKey: 'pistol',
+      lastShotEffectAt: 0,
       animation: 'run',
       moving: true,
       sprinting: true,
@@ -458,7 +463,12 @@ describe('remote match character animation', () => {
       aiming: false,
       lastAnimation: '',
     };
-    const game = { remoteGameActors: new Map([['5678', actor]]) };
+    const addTracer = vi.fn();
+    const game = {
+      remoteGameActors: new Map([['5678', actor]]),
+      effects: { addTracer },
+      showRemoteShot: Game.prototype.showRemoteShot,
+    };
 
     Game.prototype.updateRemoteGameActors.call(game, 0.1);
     expect(run).toHaveBeenCalledWith('run', true);
@@ -467,6 +477,7 @@ describe('remote match character animation', () => {
     actor.animation = 'shoot';
     Game.prototype.updateRemoteGameActors.call(game, 0.1);
     expect(run).toHaveBeenCalledWith('shoot', false, true);
+    expect(addTracer).toHaveBeenCalledTimes(1);
   });
 });
 
