@@ -188,8 +188,15 @@ export class Game {
   }
 
   useMedkit() {
-    if (!this.started || this.spectatorMode || this.player?.dead
-      || this.medkitCount <= 0 || this.player.health >= GAME_CONFIG.PLAYER_MAX_HEALTH) return false;
+    if (!this.started || this.spectatorMode || !this.player || this.player.dead) return false;
+    if (this.medkitCount <= 0) {
+      this.ui.showKillFeed('NO MEDKITS');
+      return false;
+    }
+    if (this.player.health >= GAME_CONFIG.PLAYER_MAX_HEALTH) {
+      this.ui.showKillFeed('HEALTH FULL');
+      return false;
+    }
     this.medkitCount -= 1;
     this.player.health = Math.min(GAME_CONFIG.PLAYER_MAX_HEALTH, this.player.health + 50);
     this.ui.updateMedkits(this.medkitCount);
@@ -666,6 +673,7 @@ export class Game {
       baseY: root.position.y,
       elapsed: 0,
       pending: false,
+      pendingUntil: 0,
       retryAt: 0,
     });
   }
@@ -689,13 +697,21 @@ export class Game {
       pickup.elapsed += dt;
       pickup.root.rotation.y += dt * 1.15;
       pickup.root.position.y = pickup.baseY + Math.sin(pickup.elapsed * 3.2) * 0.05;
-      if (!this.started || this.spectatorMode || this.player?.dead || pickup.pending
-        || performance.now() < pickup.retryAt || !this.player) continue;
+      const now = performance.now();
+      if (pickup.pending) {
+        if (now < pickup.pendingUntil) continue;
+        pickup.pending = false;
+        pickup.retryAt = now + 500;
+      }
+      if (!this.started || this.spectatorMode || this.player?.dead
+        || now < pickup.retryAt || !this.player) continue;
       if (this.player.root.position.distanceToSquared(pickup.root.position) > 10.24) continue;
       pickup.pending = true;
+      pickup.pendingUntil = now + 1500;
       if (!this.network?.collectPickup(this.multiplayerMatch.id, pickup.id)) {
         pickup.pending = false;
-        pickup.retryAt = performance.now() + 1000;
+        pickup.pendingUntil = 0;
+        pickup.retryAt = now + 1000;
         console.warn(`Unable to request pickup ${pickup.id}; network connection is unavailable.`);
       }
     }

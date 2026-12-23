@@ -22,6 +22,7 @@ export class UI {
           <div id="health-value">100</div>
           <div class="health-track"><div id="health-bar"></div></div>
           <div id="medkit-count">MEDKITS ×0 · 7 TO HEAL</div>
+          <button id="use-medkit-button" type="button" hidden>USE MEDKIT · 7</button>
         </div>
         <div id="crosshair"><i></i><i></i><i></i><i></i></div>
         <div id="hitmarker"><span></span><span></span><span></span><span></span></div>
@@ -167,6 +168,8 @@ export class UI {
     this.healthBar = document.querySelector('#health-bar');
     this.healthLabel = document.querySelector('#health-label');
     this.medkitCount = document.querySelector('#medkit-count');
+    this.useMedkitButton = document.querySelector('#use-medkit-button');
+    this.touchMedkitButton = document.querySelector('#touch-medkit');
     this.weaponName = document.querySelector('#weapon-name');
     this.ammo = document.querySelector('#ammo');
     this.weaponCategory = document.querySelector('#weapon-category');
@@ -212,6 +215,8 @@ export class UI {
     this.weatherPreset = document.querySelector('#weather-preset');
     this.skyMode = document.querySelector('#sky-mode');
     this.hitTimer = 0;
+    this.currentHealth = 100;
+    this.currentMedkits = 0;
     this.partySize = 1;
     this.showIntro();
   }
@@ -240,6 +245,7 @@ export class UI {
     });
     this.settingsClose.addEventListener('click', () => this.closeSettings());
     this.quitMatchButton.addEventListener('click', () => game.quitToLobby());
+    this.useMedkitButton.addEventListener('click', () => game.useMedkit());
     this.settingsOverlay.addEventListener('pointerdown', (event) => {
       if (event.target === this.settingsOverlay) this.closeSettings();
     });
@@ -319,13 +325,27 @@ export class UI {
 
   updateHealth(health) {
     const value = Math.max(0, Math.round(health));
+    this.currentHealth = value;
     this.healthValue.textContent = value;
     this.healthBar.style.width = `${value}%`;
     this.healthLabel.textContent = value < 35 ? 'CRITICAL' : 'HEALTH';
+    this.updateMedkitControls();
   }
 
   updateMedkits(count) {
+    this.currentMedkits = count;
     this.medkitCount.textContent = `MEDKITS ×${count} · 7 TO HEAL`;
+    this.useMedkitButton.hidden = count <= 0;
+    if (this.touchMedkitButton.dataset.action === 'medkit') {
+      this.touchMedkitButton.textContent = `MED ×${count}`;
+    }
+    this.updateMedkitControls();
+  }
+
+  updateMedkitControls() {
+    const disabled = this.currentMedkits <= 0 || this.currentHealth >= 100;
+    this.useMedkitButton.disabled = disabled;
+    this.touchMedkitButton.disabled = disabled;
   }
 
   updateMatch(seconds) {

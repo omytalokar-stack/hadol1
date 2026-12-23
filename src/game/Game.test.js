@@ -297,6 +297,21 @@ describe('match pickups', () => {
     expect(Game.prototype.useMedkit.call(game)).toBe(false);
   });
 
+  it('explains why a medkit cannot be used at full health', () => {
+    const showKillFeed = vi.fn();
+    const game = {
+      started: true,
+      spectatorMode: false,
+      player: { health: 100, dead: false },
+      medkitCount: 1,
+      ui: { showKillFeed, updateMedkits: vi.fn(), updateHealth: vi.fn() },
+    };
+
+    expect(Game.prototype.useMedkit.call(game)).toBe(false);
+    expect(game.medkitCount).toBe(1);
+    expect(showKillFeed).toHaveBeenCalledWith('HEALTH FULL');
+  });
+
   it('loads ammo directly into the current gun when collecting an ammo crate', () => {
     const state = {
       ammo: 4,
@@ -324,6 +339,41 @@ describe('match pickups', () => {
     expect(state.ammo).toBe(12);
     expect(state.reserve).toBe(36);
     expect(game.ui.updateWeapon).toHaveBeenCalledWith('pistol', state);
+  });
+
+  it('retries an automatic pickup when the relay does not acknowledge the first request', () => {
+    const pickup = {
+      id: 'match_medkit_0',
+      root: {
+        position: new THREE.Vector3(0, 0.32, 0),
+        rotation: { y: 0 },
+      },
+      baseY: 0.32,
+      elapsed: 0,
+      pending: true,
+      pendingUntil: 0,
+      retryAt: 0,
+    };
+    const collectPickup = vi.fn(() => true);
+    const game = {
+      started: true,
+      spectatorMode: false,
+      player: { dead: false, root: { position: new THREE.Vector3(0, 0, 0) } },
+      pickups: new Map([['match_medkit_0', pickup]]),
+      network: { collectPickup },
+      multiplayerMatch: { id: 'match' },
+    };
+
+    Game.prototype.updatePickups.call(game, 0.016);
+    expect(pickup.pending).toBe(false);
+    expect(collectPickup).not.toHaveBeenCalled();
+
+    pickup.retryAt = 0;
+    Game.prototype.updatePickups.call(game, 0.016);
+
+    expect(collectPickup).toHaveBeenCalledWith('match', 'match_medkit_0');
+    expect(pickup.pending).toBe(true);
+    expect(pickup.pendingUntil).toBeGreaterThan(performance.now());
   });
 
   it('still loads available reserve ammo when reserve storage is full', () => {
