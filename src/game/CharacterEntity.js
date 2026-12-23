@@ -193,6 +193,15 @@ export class CharacterEntity {
 
   takeDamage(amount, zoneDamage = false) {
     if (this.dead) return;
+    if (this.remoteProfileId) {
+      if (this.game.player?.team === this.team) return;
+      this.game.network?.sendDamage(
+        this.remoteProfileId,
+        this.game.multiplayerMatch?.id,
+        amount,
+      );
+      return;
+    }
     this.health = Math.max(0, this.health - amount);
     if (!zoneDamage) {
       this.hitReactionTimer = 0.28;

@@ -1,16 +1,28 @@
 import * as THREE from 'three';
+import { AdaptiveQuality, detectInitialQuality } from './AdaptiveQuality.js';
 
 export class WeatherSystem {
   constructor(game) {
     this.game = game;
     this.enabled = false;
-    this.preset = 'low';
+    const coarsePointer = matchMedia('(pointer: coarse)').matches;
+    const initialPreset = detectInitialQuality({
+      deviceMemory: navigator.deviceMemory || 0,
+      hardwareConcurrency: navigator.hardwareConcurrency || 0,
+      coarsePointer,
+    });
+    this.preset = initialPreset;
+    this.qualityMode = 'auto';
     this.rain = null;
     this.positions = null;
     this.count = 400;
+    this.adaptiveQuality = new AdaptiveQuality({
+      initialTier: initialPreset,
+      onTierChange: (tier) => this.applyQuality(tier),
+    });
     this.createSky();
     this.createRain();
-    this.applyPreset(this.preset);
+    this.applyQuality(initialPreset);
   }
 
   createSky() {
@@ -132,35 +144,63 @@ export class WeatherSystem {
     localStorage.setItem('zonefall.rainEnabled', String(enabled));
   }
 
-  applyPreset(preset) {
+  applyPreset(preset, persist = true) {
+    if (preset === 'auto') {
+      this.qualityMode = 'auto';
+      this.adaptiveQuality.setAutomatic(true);
+      this.applyQuality(this.adaptiveQuality.tier);
+      if (persist) localStorage.setItem('zonefall.qualityMode', 'auto');
+      return;
+    }
+
+    this.qualityMode = 'manual';
+    this.adaptiveQuality.setAutomatic(false);
+    this.applyQuality(preset);
+    if (persist) {
+      localStorage.setItem('zonefall.qualityMode', 'manual');
+      localStorage.setItem('zonefall.weatherPreset', preset);
+    }
+  }
+
+  applyQuality(preset) {
     this.preset = preset;
     const settings = {
-      low: { count: 300, fog: 0.008, exposure: 1.02, pixelRatio: 0.9, shadowSize: 384, botAnimationInterval: 0.2 },
-      medium: { count: 800, fog: 0.014, exposure: 0.98, pixelRatio: 1.1, shadowSize: 768, botAnimationInterval: 0.12 },
-      high: { count: 2500, fog: 0.022, exposure: 0.94, pixelRatio: 1.8, shadowSize: 2048, botAnimationInterval: 0.08 },
-    }[preset] || { count: 300, fog: 0.008, exposure: 1.02, pixelRatio: 0.9, shadowSize: 384, botAnimationInterval: 0.2 };
+      low: { count: 100, fog: 0.006, exposure: 1.02, pixelRatio: 0.72, shadowSize: 256, botAnimationInterval: 0.3, botUpdateInterval: 0.1 },
+      medium: { count: 500, fog: 0.014, exposure: 0.98, pixelRatio: 1.05, shadowSize: 768, botAnimationInterval: 0.16, botUpdateInterval: 1 / 18 },
+      high: { count: 1800, fog: 0.022, exposure: 0.94, pixelRatio: 1.5, shadowSize: 1536, botAnimationInterval: 0.1, botUpdateInterval: 1 / 24 },
+    }[preset];
+    if (!settings) throw new Error(`Unknown graphics quality preset: ${preset}`);
     this.count = settings.count;
     this.game.offscreenAnimationInterval = settings.botAnimationInterval;
+    this.game.botUpdateInterval = settings.botUpdateInterval;
     this.positions = new Float32Array(this.count * 3);
     this.resetPositions();
     this.rain.geometry.setAttribute('position', new THREE.BufferAttribute(this.positions, 3));
     this.rain.geometry.attributes.position.needsUpdate = true;
     this.game.scene.fog.density = settings.fog;
     this.game.renderer.toneMappingExposure = settings.exposure;
-    this.game.renderer.setPixelRatio(Math.min(devicePixelRatio, settings.pixelRatio));
+    this.game.renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, settings.pixelRatio));
     this.game.renderer.setSize(innerWidth, innerHeight, false);
+    this.game.renderer.shadowMap.enabled = preset !== 'low';
     if (this.game.sun) {
+      this.game.sun.castShadow = preset !== 'low';
       this.game.sun.shadow.mapSize.set(settings.shadowSize, settings.shadowSize);
       this.game.sun.shadow.map?.dispose();
       this.game.sun.shadow.map = null;
       this.game.sun.shadow.needsUpdate = true;
     }
-    localStorage.setItem('zonefall.weatherPreset', preset);
+  }
+
+  updatePerformance(frameSeconds) {
+    this.adaptiveQuality.observe(frameSeconds);
   }
 
   bindSettingsUI(ui) {
     const savedRain = localStorage.getItem('zonefall.rainEnabled') === 'true';
-    const savedPreset = localStorage.getItem('zonefall.weatherPreset') || 'low';
+    const savedMode = localStorage.getItem('zonefall.qualityMode');
+    const savedPreset = savedMode === 'manual'
+      ? localStorage.getItem('zonefall.weatherPreset') || 'low'
+      : 'auto';
     const savedSky = localStorage.getItem('zonefall.skyMode') || 'day';
     ui.rainToggle.checked = savedRain;
     ui.weatherPreset.value = savedPreset;
@@ -168,7 +208,7 @@ export class WeatherSystem {
     ui.rainToggle.addEventListener('change', () => this.setEnabled(ui.rainToggle.checked));
     ui.weatherPreset.addEventListener('change', () => this.applyPreset(ui.weatherPreset.value));
     ui.skyMode.addEventListener('change', () => this.setSkyMode(ui.skyMode.value));
-    this.applyPreset(savedPreset);
+    this.applyPreset(savedPreset, false);
     this.setSkyMode(savedSky);
     this.setEnabled(savedRain);
   }

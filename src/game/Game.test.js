@@ -99,3 +99,209 @@ describe('lobby character selection', () => {
     expect(actor.entity.root.parent).toBeNull();
   });
 });
+
+describe('multiplayer match presence', () => {
+  it('keeps a party client in the lobby until its arena finishes loading', () => {
+    const setState = vi.fn();
+    const game = {
+      network: { setState },
+      profile: { nickname: 'One', id4: '1234' },
+      networkStateTimer: 0,
+      started: false,
+      spectatorMode: false,
+      multiplayerMatch: { id: 'match-1' },
+      camera: { position: new THREE.Vector3(1, 2, 3) },
+      controls: {
+        yaw: 0,
+        pitch: 0,
+        moveForward: 0,
+        moveRight: 0,
+        crouch: false,
+        sprint: false,
+        ads: false,
+        flyUp: false,
+        flyDown: false,
+      },
+      activeModeConfig: { flight: false },
+      playerOnGround: true,
+      playerVelocityY: 0,
+      networkActionUntil: 0,
+      networkAction: 'idle',
+      teamUpIds: new Set(['5678']),
+      selectedCharacterKey: 'swat',
+      selectedMapIndex: 0,
+      weaponSystem: { currentKey: 'assault_rifle' },
+      coverMode: false,
+    };
+
+    Game.prototype.updateNetworkPresence.call(game, 0, true);
+
+    expect(setState).toHaveBeenCalledWith(expect.objectContaining({
+      state: 'lobby',
+      matchId: null,
+      position: { x: 1, y: 2, z: 3 },
+    }));
+  });
+
+  it('publishes the live match, team, position, weapon, and movement animation', () => {
+    const setState = vi.fn();
+    const game = {
+      network: { setState },
+      profile: { nickname: 'One', id4: '1234' },
+      networkStateTimer: 0,
+      started: true,
+      spectatorMode: false,
+      player: {
+        root: { position: new THREE.Vector3(5, 1, -3) },
+        team: 1,
+        health: 81,
+        dead: false,
+      },
+      controls: {
+        yaw: 1.2,
+        pitch: 0.1,
+        moveForward: 1,
+        moveRight: 0,
+        crouch: false,
+        sprint: true,
+        ads: false,
+        flyUp: false,
+        flyDown: false,
+      },
+      activeModeConfig: { flight: false },
+      playerOnGround: true,
+      playerVelocityY: 0,
+      networkActionUntil: 0,
+      networkAction: 'idle',
+      teamUpEnabled: true,
+      teamUpIds: new Set(['5678']),
+      selectedCharacterKey: 'swat',
+      selectedMapIndex: 0,
+      weaponSystem: { currentKey: 'assault_rifle' },
+      coverMode: false,
+      multiplayerMatch: { id: 'match-1' },
+    };
+
+    Game.prototype.updateNetworkPresence.call(game, 0, true);
+
+    expect(setState).toHaveBeenCalledWith(expect.objectContaining({
+      state: 'game',
+      mapKey: 'city',
+      matchId: 'match-1',
+      team: 1,
+      health: 81,
+      position: { x: 5, y: 1, z: -3 },
+      moving: true,
+      sprinting: true,
+      weaponKey: 'assault_rifle',
+      animation: 'run',
+    }));
+  });
+});
+
+describe('remote match character animation', () => {
+  it('plays run and one-shot shooting animations from synchronized state', () => {
+    const run = vi.fn();
+    const update = vi.fn();
+    const actor = {
+      entity: {
+        root: { position: new THREE.Vector3(), rotation: { y: 0 } },
+        dead: false,
+        play: run,
+        playCombat: vi.fn(),
+        playCover: vi.fn(),
+        update,
+      },
+      targetPosition: new THREE.Vector3(2, 0, 3),
+      targetYaw: 1,
+      animation: 'run',
+      moving: true,
+      sprinting: true,
+      crouching: false,
+      covered: false,
+      aiming: false,
+      lastAnimation: '',
+    };
+    const game = { remoteGameActors: new Map([['5678', actor]]) };
+
+    Game.prototype.updateRemoteGameActors.call(game, 0.1);
+    expect(run).toHaveBeenCalledWith('run', true);
+    expect(actor.entity.root.position.x).toBeGreaterThan(0);
+
+    actor.animation = 'shoot';
+    Game.prototype.updateRemoteGameActors.call(game, 0.1);
+    expect(run).toHaveBeenCalledWith('shoot', false, true);
+  });
+});
+
+describe('spectator TV', () => {
+  it('sends eliminated players to the cockpit viewing seat facing the TV', () => {
+    const camera = new THREE.PerspectiveCamera();
+    const game = {
+      spectatorMode: false,
+      canvas: {},
+      player: { root: { visible: true } },
+      activeMapRoot: { visible: true },
+      entities: [],
+      lobbyGroup: { visible: false },
+      ui: {
+        hideStart: vi.fn(),
+        showSpectatorLobby: vi.fn(),
+      },
+      camera,
+      controls: {
+        clearInput: vi.fn(),
+        yaw: 0,
+        pitch: 0,
+      },
+      lobbyVelocityY: 3,
+      lobbyPlayerOnGround: false,
+      updateNetworkPresence: vi.fn(),
+    };
+
+    vi.stubGlobal('document', { pointerLockElement: null });
+    try {
+      Game.prototype.enterSpectatorLobby.call(game);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    const viewDirection = camera.getWorldDirection(new THREE.Vector3());
+    expect(game.spectatorMode).toBe(true);
+    expect(camera.position.toArray()).toEqual([4.5, 1.6, -5.1]);
+    expect(viewDirection.z).toBeLessThan(0);
+    expect(viewDirection.y).toBeGreaterThan(0);
+    expect(game.ui.showSpectatorLobby).toHaveBeenCalled();
+  });
+
+  it('renders the match feed without bot entities', () => {
+    const tvRenderTarget = { texture: {} };
+    const tvScreenMaterial = { map: null, needsUpdate: false };
+    const renderer = {
+      setRenderTarget: vi.fn(),
+      render: vi.fn(),
+    };
+    const game = {
+      lobbyGroup: { visible: true },
+      tvRenderTarget,
+      tvScreenMaterial,
+      tvFrameAccumulator: 0,
+      started: true,
+      activeMapRoot: { visible: true },
+      bots: [],
+      tvChannel: 'tactical',
+      getTVTargets: () => [],
+      activeMapCenter: new THREE.Vector3(),
+      activeMapSize: new THREE.Vector3(40, 0, 50),
+      spectatorCamera: new THREE.PerspectiveCamera(),
+      entities: [],
+      scene: new THREE.Scene(),
+      renderer,
+    };
+
+    Game.prototype.renderSpectatorTV.call(game, 0.016);
+
+    expect(renderer.render).toHaveBeenCalledWith(game.scene, game.spectatorCamera);
+    expect(tvScreenMaterial.map).toBe(tvRenderTarget.texture);
+  });
+});

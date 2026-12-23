@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CharacterEntity } from './CharacterEntity.js';
 
 const makeClip = (name, boneNames) => new THREE.AnimationClip(name, 1, boneNames.map((boneName) => (
@@ -11,6 +11,69 @@ const makeClip = (name, boneNames) => new THREE.AnimationClip(name, 1, boneNames
 )));
 
 describe('character cover animation', () => {
+  it('maps soldier movement and shooting to its embedded clips', () => {
+    const scene = new THREE.Group();
+    const hips = new THREE.Bone();
+    hips.name = 'DEF-hips';
+    scene.add(hips);
+    const entity = new CharacterEntity({}, 0, false, {
+      scene,
+      animations: [
+        makeClip('CharacterArmature|Run_Gun', ['DEF-hips']),
+        makeClip('CharacterArmature|Run', ['DEF-hips']),
+        makeClip('CharacterArmature|Run_Shoot', ['DEF-hips']),
+        makeClip('CharacterArmature|Idle_Shoot', ['DEF-hips']),
+      ],
+    });
+
+    entity.play('run', true, true);
+    expect(entity.currentAction.getClip().name).toBe('CharacterArmature|Run_Gun');
+    entity.play('walk', true, true);
+    expect(entity.currentAction.getClip().name).toBe('CharacterArmature|Run');
+    entity.play('shoot', false, true);
+    expect(entity.currentAction.getClip().name).toBe('CharacterArmature|Run_Shoot');
+  });
+
+  it('relays enemy damage to the live match owner instead of mutating the local proxy', () => {
+    const sendDamage = vi.fn();
+    const game = {
+      player: { team: 0 },
+      network: { sendDamage },
+      multiplayerMatch: { id: 'match-1' },
+      onEntityDied: vi.fn(),
+    };
+    const entity = new CharacterEntity(game, 1, false, {
+      scene: new THREE.Group(),
+      animations: [],
+    });
+    entity.remoteProfileId = '5678';
+
+    entity.takeDamage(24);
+
+    expect(sendDamage).toHaveBeenCalledWith('5678', 'match-1', 24);
+    expect(entity.health).toBe(100);
+    expect(entity.dead).toBe(false);
+    expect(game.onEntityDied).not.toHaveBeenCalled();
+  });
+
+  it('does not send friendly-fire damage to same-team remote players', () => {
+    const sendDamage = vi.fn();
+    const entity = new CharacterEntity({
+      player: { team: 1 },
+      network: { sendDamage },
+      multiplayerMatch: { id: 'match-1' },
+    }, 1, false, {
+      scene: new THREE.Group(),
+      animations: [],
+    });
+    entity.remoteProfileId = '5678';
+
+    entity.takeDamage(24);
+
+    expect(sendDamage).not.toHaveBeenCalled();
+    expect(entity.health).toBe(100);
+  });
+
   it('creates separate body and head hit zones', () => {
     const scene = new THREE.Group();
     const entity = new CharacterEntity({}, 0, true, { scene, animations: [] });

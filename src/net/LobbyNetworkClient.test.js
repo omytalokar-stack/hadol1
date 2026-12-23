@@ -77,6 +77,58 @@ describe('local multiplayer transport', () => {
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(teams).toEqual([true]);
   });
+
+  it('starts a shared party match and relays enemy damage over local tabs', async () => {
+    const first = new LobbyNetworkClient();
+    const second = new LobbyNetworkClient();
+    const firstMatches = [];
+    const secondMatches = [];
+    const damageReceived = [];
+    first.subscribe((event) => {
+      if (event.type === 'match_start') firstMatches.push(event.match);
+    });
+    second.subscribe((event) => {
+      if (event.type === 'match_start') secondMatches.push(event.match);
+      if (event.type === 'damage') damageReceived.push(event);
+    });
+    clients.push(first, second);
+
+    first.connect({ nickname: 'One', id4: '1234' });
+    second.connect({ nickname: 'Two', id4: '5678' });
+    const match = {
+      id: 'match-1',
+      mapKey: 'city',
+      modeKey: 'all_guns',
+      startAt: Date.now() + 1000,
+      members: [
+        { id4: '1234', team: 0, spawnIndex: 0 },
+        { id4: '5678', team: 1, spawnIndex: 1 },
+      ],
+    };
+
+    expect(first.startMatch(match)).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(firstMatches).toEqual([match]);
+    expect(secondMatches).toEqual([match]);
+    expect(first.sendDamage('5678', match.id, 24)).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(damageReceived).toEqual([{
+      type: 'damage',
+      matchId: match.id,
+      amount: 24,
+      attacker: { nickname: 'One', id4: '1234' },
+    }]);
+  });
+
+  it('rejects malformed or oversized party launch and damage messages', () => {
+    const client = new LobbyNetworkClient();
+    clients.push(client);
+    client.connect({ nickname: 'One', id4: '1234' });
+
+    expect(client.startMatch({ id: 'bad', members: [] })).toBe(false);
+    expect(client.sendDamage('1234', 'match-1', 24)).toBe(false);
+    expect(client.sendDamage('5678', 'match-1', 101)).toBe(false);
+  });
 });
 
 describe('WebSocket multiplayer transport', () => {

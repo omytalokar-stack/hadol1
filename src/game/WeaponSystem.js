@@ -198,6 +198,7 @@ export class WeaponSystem {
     if (this.reloading || state.ammo >= state.config.magazineSize || state.reserve <= 0) return;
     this.reloading = true;
     this.reloadEndsAt = performance.now() + state.config.reloadTime * 1000;
+    this.game.setNetworkAction?.('reload', state.config.reloadTime * 1000);
     this.game.audio.reload();
     this.game.player?.play('reload', false);
     this.game.ui.showReload();
@@ -298,6 +299,7 @@ export class WeaponSystem {
     const state = this.inventory[this.currentKey];
     state.ammo -= 1;
     this.lastShotAt = now;
+    this.game.setNetworkAction?.('shoot');
     this.game.player?.play('shoot', false, true);
     this.game.audio.gunshot(this.currentKey);
     this.showMuzzle();
@@ -317,6 +319,7 @@ export class WeaponSystem {
     const now = performance.now();
     if (now - this.lastShotAt < mode.meleeCooldown) return;
     this.lastShotAt = now;
+    this.game.setNetworkAction?.('shoot');
     const operator = this.game.player || this.game.lobbyCharacterDisplays?.find(
       (display) => display.definition.key === this.game.selectedCharacterKey,
     )?.character;

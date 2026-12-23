@@ -54,6 +54,7 @@ export class UI {
           <span><small>CHANGE OPERATOR</small><strong id="lobby-character-picker-name">OPERATIVE</strong></span>
           <button id="lobby-character-next" type="button" aria-label="Next operator">›</button>
         </div>
+        <button id="lobby-deploy-button" type="button">DEPLOY SOLO</button>
       </div>
       <div id="intro-overlay">
         <div class="intro-copy">
@@ -138,7 +139,8 @@ export class UI {
             <label class="toggle-row"><span>Rain particles</span><input id="rain-toggle" type="checkbox"></label>
             <label>Wet fog preset
               <select id="weather-preset">
-                <option value="low">LOW - RTX 2050 / MOBILE</option>
+              <option value="auto">AUTO - ADAPT TO DEVICE</option>
+              <option value="low">LOW - MOBILE / OLDER DEVICES</option>
                 <option value="medium">MEDIUM</option>
                 <option value="high">HIGH</option>
               </select>
@@ -180,6 +182,7 @@ export class UI {
     this.endDetail = document.querySelector('#end-detail');
     this.startOverlay = document.querySelector('#start-overlay');
     this.mobileControls = document.querySelector('#mobile-controls');
+    this.lobbyDeployButton = document.querySelector('#lobby-deploy-button');
     this.controlModeToggle = document.querySelector('#control-mode-toggle');
     this.deployFade = document.querySelector('#deploy-fade');
     this.introOverlay = document.querySelector('#intro-overlay');
@@ -205,6 +208,7 @@ export class UI {
     this.weatherPreset = document.querySelector('#weather-preset');
     this.skyMode = document.querySelector('#sky-mode');
     this.hitTimer = 0;
+    this.partySize = 1;
     this.showIntro();
   }
 
@@ -221,6 +225,7 @@ export class UI {
       'click',
       () => game.cycleLobbyCharacter(1),
     );
+    this.lobbyDeployButton.addEventListener('click', () => game.launchPartyMatch());
     this.profileForm.addEventListener('submit', (event) => {
       event.preventDefault();
       game.savePlayerProfile(this.profileNickname.value, this.profileId4.value);
@@ -469,6 +474,19 @@ export class UI {
 
   setDeploying(deploying) {
     this.updateLobbyHint(deploying ? 'DEPLOYING…' : 'CLICK THE 3D DEPLOY PAD');
+    this.lobbyDeployButton.disabled = deploying;
+    this.lobbyDeployButton.textContent = deploying
+      ? 'DEPLOYING…'
+      : this.partySize > 1 ? `DEPLOY SQUAD · ${this.partySize}` : 'DEPLOY SOLO';
+  }
+
+  updatePartySize(size) {
+    this.partySize = size;
+    if (!this.lobbyDeployButton.disabled) {
+      this.lobbyDeployButton.textContent = size > 1
+        ? `DEPLOY SQUAD · ${size}`
+        : 'DEPLOY SOLO';
+    }
   }
 
   setDeployFade(active) {

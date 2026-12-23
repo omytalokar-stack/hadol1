@@ -13,7 +13,7 @@ Open the URL printed by Vite. The pre-deployment lobby is a 3D room: click/tap t
 
 The arena catalog includes City at War, SF Street, and Urban Park. The opening intro can be skipped. SF Street, Urban Park, and the cockpit interior lobby model are CC-BY 3.0 assets; see [public/assets/SOURCES.md](public/assets/SOURCES.md) for attribution and character/weapon credits.
 
-On first visit, save a nickname and four-digit local player ID. The profile is kept in this browser's local storage. The 3D lobby squad board discovers other open tabs with `BroadcastChannel`; use its number pad to invite an ID and toggle team-up. The 3D TV and remote provide live bot cameras, a top-down arena view, and an orbiting trailer camera after elimination.
+On first visit, save a nickname and four-digit local player ID. The profile is kept in this browser's local storage. The 3D lobby squad board discovers other open tabs with `BroadcastChannel`; use its number pad to invite an ID and toggle team-up. After elimination, players return to the cockpit spectator seats. The large cockpit TV and remote provide live, tactical top-down, and orbiting trailer views, with the remote cycling live camera targets.
 
 All arena and lobby movement uses the same swept collision/floor resolver. Arena floor heights are sampled from transformed GLB geometry and spatially indexed; the game does not add a synthetic arena floor.
 
@@ -31,6 +31,17 @@ npm run dev
 ```
 
 The relay keeps presence in memory only. It is an unauthenticated local-testing scaffold; do not expose it publicly without adding identity verification, abuse controls, and production transport/security configuration. No deployment is performed by this project setup.
+
+## Render deployment
+
+Deploy the browser game as a Render Static Site from the repository root:
+
+- Branch: `main`
+- Root Directory: leave blank
+- Build Command: `npm ci && npm run build`
+- Publish Directory: `dist`
+
+The root Vite app is not a Node Web Service and has no production start command. Production builds default to the lobby relay at `wss://hadol1-lobby-relay.onrender.com`; set `VITE_WS_URL` only when overriding that relay. For a different deployment, create a separate Node Web Service from the same repository with Root Directory `server`, Build Command `npm ci`, and Start Command `npm start`, then set the static site's `VITE_WS_URL` to its `wss://` URL. The public relay is an unauthenticated testing service; restrict it to trusted testers until identity verification and abuse controls are added.
 
 ## Controls
 

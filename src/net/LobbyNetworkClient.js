@@ -2,6 +2,10 @@ const CHANNEL_NAME = 'om-universe-lobby-v1';
 const HEARTBEAT_MS = 1400;
 const PROFILE_ID_PATTERN = /^\d{4}$/;
 const CHARACTER_KEY_PATTERN = /^[a-z0-9_]{1,32}$/;
+const MATCH_ID_PATTERN = /^[a-z0-9_-]{1,64}$/i;
+const ANIMATION_STATES = new Set([
+  'idle', 'walk', 'run', 'jump', 'fall', 'land', 'crouch', 'shoot', 'reload', 'aim',
+]);
 
 function isProfile(profile) {
   return profile
@@ -11,7 +15,7 @@ function isProfile(profile) {
 }
 
 function normalizeState(state) {
-  if (!state || typeof state !== 'object') return { state: 'lobby' };
+  if (!state || typeof state !== 'object') state = {};
   const position = state.position;
   const safePosition = position
     && [position.x, position.y, position.z].every(Number.isFinite)
@@ -25,7 +29,45 @@ function normalizeState(state) {
     teamUp: Boolean(state.teamUp),
     characterKey: typeof state.characterKey === 'string'
       && CHARACTER_KEY_PATTERN.test(state.characterKey) ? state.characterKey : null,
+    matchId: typeof state.matchId === 'string' && MATCH_ID_PATTERN.test(state.matchId)
+      ? state.matchId : null,
+    team: state.team === 1 ? 1 : 0,
+    health: Number.isFinite(state.health) ? Math.max(0, Math.min(100, state.health)) : 100,
+    dead: Boolean(state.dead),
+    moving: Boolean(state.moving),
+    pitch: Number.isFinite(state.pitch) ? Math.max(-1.6, Math.min(1.6, state.pitch)) : 0,
+    crouching: Boolean(state.crouching),
+    sprinting: Boolean(state.sprinting),
+    aiming: Boolean(state.aiming),
+    covered: Boolean(state.covered),
+    onGround: state.onGround !== false,
+    weaponKey: typeof state.weaponKey === 'string'
+      && CHARACTER_KEY_PATTERN.test(state.weaponKey) ? state.weaponKey : 'pistol',
+    animation: ANIMATION_STATES.has(state.animation) ? state.animation : 'idle',
   };
+}
+
+function isValidMatch(match) {
+  if (!match || typeof match !== 'object'
+    || typeof match.id !== 'string' || !MATCH_ID_PATTERN.test(match.id)
+    || typeof match.mapKey !== 'string'
+    || typeof match.modeKey !== 'string'
+    || !Number.isFinite(match.startAt)
+    || !Array.isArray(match.members)
+    || match.members.length < 2 || match.members.length > 12) return false;
+
+  const memberIds = new Set();
+  const spawnIndices = new Set();
+  for (const member of match.members) {
+    if (!member || !PROFILE_ID_PATTERN.test(member.id4)
+      || (member.team !== 0 && member.team !== 1)
+      || !Number.isInteger(member.spawnIndex)
+      || member.spawnIndex < 0 || member.spawnIndex >= match.members.length
+      || memberIds.has(member.id4) || spawnIndices.has(member.spawnIndex)) return false;
+    memberIds.add(member.id4);
+    spawnIndices.add(member.spawnIndex);
+  }
+  return true;
 }
 
 export class LobbyNetworkClient {
@@ -146,6 +188,10 @@ export class LobbyNetworkClient {
     if (this.connected) this.publishPresence();
   }
 
+  get relayReady() {
+    return this.socket?.readyState === 1;
+  }
+
   invite(targetId4) {
     if (!PROFILE_ID_PATTERN.test(targetId4) || targetId4 === this.profile?.id4) return false;
     clearTimeout(this.pendingInvites.get(targetId4));
@@ -167,6 +213,24 @@ export class LobbyNetworkClient {
       profile: this.profile,
       at: this.now(),
     });
+    return true;
+  }
+
+  startMatch(match) {
+    if (!this.connected || !isValidMatch(match)
+      || !match.members.some((member) => member.id4 === this.profile?.id4)) return false;
+    this.publish({ type: 'match_start', match });
+    if (!this.wsUrl || this.socket?.readyState !== 1) {
+      this.emit({ type: 'match_start', match });
+    }
+    return true;
+  }
+
+  sendDamage(targetId4, matchId, amount) {
+    if (!this.connected || !PROFILE_ID_PATTERN.test(targetId4)
+      || targetId4 === this.profile?.id4 || !MATCH_ID_PATTERN.test(matchId)
+      || !Number.isFinite(amount) || amount <= 0 || amount > 100) return false;
+    this.publish({ type: 'damage', targetId4, matchId, amount, attacker: this.profile });
     return true;
   }
 
@@ -192,6 +256,36 @@ export class LobbyNetworkClient {
       };
       this.users.set(user.profile.id4, user);
       this.emit({ type: 'roster', users: this.roster() });
+      return;
+    }
+
+    if (message.type === 'match_start' && isValidMatch(message.match)
+      && message.match.members.some((member) => member.id4 === this.profile?.id4)) {
+      this.emit({ type: 'match_start', match: message.match });
+      return;
+    }
+
+    if (message.type === 'match_start_result') {
+      this.emit({
+        type: 'match_start_result',
+        accepted: Boolean(message.accepted),
+        reason: typeof message.reason === 'string' ? message.reason : '',
+      });
+      return;
+    }
+
+    if (message.type === 'damage'
+      && message.targetId4 === this.profile?.id4
+      && MATCH_ID_PATTERN.test(message.matchId)
+      && Number.isFinite(message.amount)
+      && message.amount > 0 && message.amount <= 100
+      && isProfile(message.attacker)) {
+      this.emit({
+        type: 'damage',
+        matchId: message.matchId,
+        amount: message.amount,
+        attacker: { nickname: message.attacker.nickname, id4: message.attacker.id4 },
+      });
       return;
     }
 
