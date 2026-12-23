@@ -36,6 +36,7 @@ export class UI {
           <div id="ammo">12 / 48</div>
           <div id="weapon-category">PISTOL</div>
         </div>
+        <div id="ammo-mobile" class="panel" aria-live="polite">12 / 48</div>
         <div id="weapon-bar"></div>
         <div id="kill-feed"></div>
         <button id="settings-button" aria-label="Open settings">•••</button>
@@ -46,7 +47,12 @@ export class UI {
           <span class="lobby-tagline">TACTICAL URBAN SURVIVAL</span>
           <span id="lobby-profile-name">LOCAL OPERATOR</span>
           <span id="lobby-instructions">WASD MOVE · CLICK RACKS, MAPS, AND MODES</span>
-          <span>MAP <b id="lobby-map-name">CITY AT WAR</b> · OPERATOR <b id="lobby-character-name">OPERATIVE</b></span>
+          <span class="lobby-map-row">MAP
+            <button id="lobby-map-prev" type="button" aria-label="Previous map">‹</button>
+            <b id="lobby-map-name">CITY AT WAR</b>
+            <button id="lobby-map-next" type="button" aria-label="Next map">›</button>
+          </span>
+          <span>OPERATOR <b id="lobby-character-name">OPERATIVE</b></span>
           <span>MODE <b id="lobby-mode-name">ALL GUNS</b> · LOADOUT <b id="lobby-weapon-name">PISTOL</b></span>
           <span>CARRY <b id="lobby-loadout">1 PISTOL · 2 ASSAULT RIFLE</b> · SLOT <b id="lobby-slot">1</b></span>
           <span id="lobby-deploy-status">CLICK 3D RACKS, TABLE TOKENS, OR PODS</span>
@@ -172,6 +178,7 @@ export class UI {
     this.touchMedkitButton = document.querySelector('#touch-medkit');
     this.weaponName = document.querySelector('#weapon-name');
     this.ammo = document.querySelector('#ammo');
+    this.mobileAmmo = document.querySelector('#ammo-mobile');
     this.weaponCategory = document.querySelector('#weapon-category');
     this.matchTime = document.querySelector('#match-time');
     this.matchStatus = document.querySelector('#match-status');
@@ -233,6 +240,14 @@ export class UI {
     document.querySelector('#lobby-character-next').addEventListener(
       'click',
       () => game.cycleLobbyCharacter(1),
+    );
+    document.querySelector('#lobby-map-prev').addEventListener(
+      'click',
+      () => game.cycleLobbyMap(-1),
+    );
+    document.querySelector('#lobby-map-next').addEventListener(
+      'click',
+      () => game.cycleLobbyMap(1),
     );
     this.lobbyDeployButton.addEventListener('click', () => game.launchPartyMatch());
     this.profileForm.addEventListener('submit', (event) => {
@@ -307,6 +322,7 @@ export class UI {
   updateWeapon(key, state) {
     this.weaponName.textContent = state.config.label;
     this.ammo.textContent = `${state.ammo} / ${state.reserve}`;
+    this.mobileAmmo.textContent = `${state.ammo} / ${state.reserve}`;
     this.weaponCategory.textContent = state.config.category.toUpperCase();
     for (const button of this.weaponBar.children) {
       button.classList.toggle('active', button.dataset.weapon === key);
@@ -490,6 +506,7 @@ export class UI {
     if (mode.key === 'fist') {
       this.weaponName.textContent = 'Fists';
       this.ammo.textContent = 'MELEE';
+      this.mobileAmmo.textContent = 'MELEE';
       this.weaponCategory.textContent = 'FIST ONLY';
     }
   }
