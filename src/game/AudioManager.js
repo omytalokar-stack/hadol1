@@ -1,5 +1,14 @@
 import * as THREE from 'three';
 
+const GUNSHOT_CLIP_SECONDS = Object.freeze({
+  pistol: 1.45,
+  smg: 0.6,
+  assault_rifle: 1.65,
+  shotgun: 0.7,
+  sniper: 2.4,
+  lmg: 0.55,
+});
+
 export class AudioManager {
   constructor(game) {
     this.game = game;
@@ -65,21 +74,28 @@ export class AudioManager {
     }
   }
 
-  playSample(name, volume = 1) {
+  playSample(name, volume = 1, maxDuration = null) {
     if (!this.enabled) return;
     const sample = this.samples[name];
     if (!sample) return;
     const copy = sample.cloneNode();
     copy.volume = Math.max(0, Math.min(1, volume * this.volume * 5));
-    copy.play().catch((error) => console.error(error));
+    const playback = copy.play();
+    if (Number.isFinite(maxDuration)) {
+      playback.then(() => {
+        setTimeout(() => copy.pause(), maxDuration * 1000);
+      }).catch((error) => console.error(error));
+    } else {
+      playback.catch((error) => console.error(error));
+    }
   }
 
-  playPositionalSample(name, position, volume = 1, updateMeter = true) {
+  playPositionalSample(name, position, volume = 1, updateMeter = true, maxDuration = null) {
     if (!this.enabled || !position) return;
     this.resume();
     const buffer = this.buffers[name];
     if (!buffer || !this.context) {
-      this.playSample(name, volume);
+      this.playSample(name, volume, maxDuration);
       return;
     }
     const source = this.context.createBufferSource();
@@ -98,7 +114,11 @@ export class AudioManager {
     source.connect(panner);
     panner.connect(gain);
     gain.connect(this.master);
-    source.start();
+    if (Number.isFinite(maxDuration)) {
+      source.start(0, 0, Math.min(maxDuration, buffer.duration));
+    } else {
+      source.start();
+    }
     if (updateMeter) this.updateGunfireMeter(position);
   }
 
@@ -134,8 +154,10 @@ export class AudioManager {
   gunshot(key, position = null) {
     if (!this.enabled) return;
     this.resume();
-    if (position) this.playPositionalSample(key, position);
-    else this.playSample(key, 0.85);
+    const name = String(key).toLowerCase();
+    const clipDuration = GUNSHOT_CLIP_SECONDS[name] ?? null;
+    if (position) this.playPositionalSample(name, position, 1, true, clipDuration);
+    else this.playSample(name, 0.85, clipDuration);
   }
 
   hit() {
