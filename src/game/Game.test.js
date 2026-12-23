@@ -31,3 +31,59 @@ describe('cover positioning', () => {
     expect(game.ui.updateCoverStatus).toHaveBeenCalledWith('IN COVER');
   });
 });
+
+describe('lobby character selection', () => {
+  it('cycles the selected operator and publishes the change', () => {
+    const game = {
+      selectedCharacterKey: 'animated_base',
+      ui: { updateLobbyCharacter: vi.fn() },
+      updateLobbySelectionVisuals: vi.fn(),
+      updateNetworkPresence: vi.fn(),
+      selectLobbyCharacter: Game.prototype.selectLobbyCharacter,
+    };
+
+    Game.prototype.cycleLobbyCharacter.call(game, 1);
+
+    expect(game.selectedCharacterKey).toBe('swat');
+    expect(game.ui.updateLobbyCharacter).toHaveBeenCalledWith('SWAT');
+    expect(game.updateNetworkPresence).toHaveBeenCalledWith(0, true);
+  });
+
+  it('creates visible remote characters for lobby players sharing the local spawn', () => {
+    const model = new THREE.Group();
+    model.add(new THREE.Mesh(new THREE.BoxGeometry(1, 2, 1), new THREE.MeshBasicMaterial()));
+    const asset = { scene: model, animations: [] };
+    const game = {
+      networkUsers: [{
+        profile: { nickname: 'Friend', id4: '1234' },
+        state: {
+          state: 'lobby',
+          position: { x: 4.5, y: 1.6, z: 17 },
+          yaw: 0,
+          characterKey: 'swat',
+        },
+      }],
+      remoteLobbyActors: new Map(),
+      lobbyGroup: new THREE.Group(),
+      camera: { position: new THREE.Vector3(4.5, 2.2, 17) },
+      assets: { playableCharacters: { animated_base: asset, swat: asset } },
+      createLobbyLabel: () => new THREE.Sprite(new THREE.SpriteMaterial()),
+      createRemoteLobbyActor: Game.prototype.createRemoteLobbyActor,
+      removeRemoteLobbyActor: Game.prototype.removeRemoteLobbyActor,
+    };
+
+    Game.prototype.syncRemoteLobbyActors.call(game);
+
+    const actor = game.remoteLobbyActors.get('1234');
+    expect(actor.characterKey).toBe('swat');
+    expect(actor.entity.root.parent).toBe(game.lobbyGroup);
+    expect(actor.targetPosition.toArray()).toEqual([4.5, 0, 12.5]);
+    Game.prototype.updateRemoteLobbyActors.call(game, 0.1);
+    expect(actor.entity.root.position.z).toBeCloseTo(12.5);
+
+    game.networkUsers = [];
+    Game.prototype.syncRemoteLobbyActors.call(game);
+    expect(game.remoteLobbyActors.size).toBe(0);
+    expect(actor.entity.root.parent).toBeNull();
+  });
+});

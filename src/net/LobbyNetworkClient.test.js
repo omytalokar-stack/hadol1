@@ -62,10 +62,12 @@ describe('local multiplayer transport', () => {
 
     first.connect({ nickname: 'One', id4: '1234' });
     second.connect({ nickname: 'Two', id4: '5678' });
+    first.setState({ state: 'lobby', characterKey: 'swat' });
     await new Promise((resolve) => setTimeout(resolve, 30));
 
     expect(first.roster().map((user) => user.profile.id4)).toContain('5678');
     expect(second.roster().map((user) => user.profile.id4)).toContain('1234');
+    expect(second.roster().find((user) => user.profile.id4 === '1234').state.characterKey).toBe('swat');
     expect(first.invite('5678')).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(received).toEqual([{ nickname: 'One', id4: '1234' }]);

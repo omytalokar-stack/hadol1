@@ -136,6 +136,7 @@ export class Game {
     this.profile = null;
     this.network = null;
     this.networkUsers = [];
+    this.remoteLobbyActors = new Map();
     this.inviteEntry = '';
     this.inviteStatus = 'ENTER A FOUR-DIGIT ID';
     this.inviteTargetId4 = '';
@@ -901,6 +902,17 @@ export class Game {
     this.selectedCharacterKey = key;
     this.ui.updateLobbyCharacter(character.label);
     this.updateLobbySelectionVisuals();
+    this.updateNetworkPresence(0, true);
+  }
+
+  cycleLobbyCharacter(direction) {
+    if (!Number.isInteger(direction) || direction === 0) return;
+    const currentIndex = PLAYABLE_CHARACTERS.findIndex(
+      (character) => character.key === this.selectedCharacterKey,
+    );
+    const nextIndex = (currentIndex + direction + PLAYABLE_CHARACTERS.length)
+      % PLAYABLE_CHARACTERS.length;
+    this.selectLobbyCharacter(PLAYABLE_CHARACTERS[nextIndex].key);
   }
 
   selectLobbyMode(key) {
@@ -1011,12 +1023,14 @@ export class Game {
     });
     this.network.subscribe((event) => this.handleNetworkEvent(event));
     this.network.connect(profile);
+    this.updateNetworkPresence(0, true);
     this.refreshLobbyBoard();
   }
 
   handleNetworkEvent(event) {
     if (event.type === 'roster') {
       this.networkUsers = event.users;
+      this.syncRemoteLobbyActors();
       if (!this.inviteTargetId4 && this.networkUsers.length) {
         this.inviteTargetId4 = this.networkUsers[0].profile.id4;
       }
@@ -1035,6 +1049,106 @@ export class Game {
       this.inviteStatus = `GROUP ${event.enabled ? 'ON' : 'OFF'}: ${event.profile.nickname}`;
     }
     this.refreshLobbyBoard();
+  }
+
+  syncRemoteLobbyActors() {
+    if (!this.lobbyGroup || !this.assets?.playableCharacters) return;
+    const remoteUsers = this.networkUsers
+      .filter((user) => ['lobby', 'spectating'].includes(user.state.state))
+      .sort((left, right) => left.profile.id4.localeCompare(right.profile.id4));
+    const activeIds = new Set(remoteUsers.map((user) => user.profile.id4));
+
+    for (const [id4, actor] of this.remoteLobbyActors) {
+      if (activeIds.has(id4)) continue;
+      this.removeRemoteLobbyActor(actor);
+      this.remoteLobbyActors.delete(id4);
+    }
+
+    const localPosition = new THREE.Vector3(
+      this.camera.position.x,
+      this.camera.position.y - 1.6,
+      this.camera.position.z,
+    );
+    for (let index = 0; index < remoteUsers.length; index += 1) {
+      const user = remoteUsers[index];
+      const character = PLAYABLE_CHARACTERS.find(
+        (item) => item.key === user.state.characterKey,
+      ) || PLAYABLE_CHARACTERS[0];
+      let actor = this.remoteLobbyActors.get(user.profile.id4);
+      if (!actor || actor.characterKey !== character.key) {
+        if (actor) this.removeRemoteLobbyActor(actor);
+        actor = this.createRemoteLobbyActor(user, character);
+        this.remoteLobbyActors.set(user.profile.id4, actor);
+      } else if (actor.nickname !== user.profile.nickname) {
+        actor.nickname = user.profile.nickname;
+        this.setLobbyLabel(actor.label, `${user.profile.nickname} · ${user.profile.id4}`);
+      }
+
+      const position = user.state.position;
+      const target = position
+        ? new THREE.Vector3(position.x, Math.max(0, position.y - 1.6), position.z)
+        : new THREE.Vector3();
+      if (!position || target.distanceToSquared(localPosition) < 4) {
+        const row = Math.floor(index / 5);
+        const columns = Math.min(5, remoteUsers.length - row * 5);
+        const column = index % 5;
+        target.set(
+          4.5 + (column - (columns - 1) / 2) * 1.25,
+          0,
+          12.5 - row * 1.6,
+        );
+      }
+      actor.targetPosition.copy(target);
+      actor.targetYaw = user.state.yaw;
+    }
+  }
+
+  createRemoteLobbyActor(user, character) {
+    const entity = new CharacterEntity(
+      this,
+      0,
+      false,
+      this.assets.playableCharacters[character.assetKey],
+    );
+    for (const hitbox of entity.hitboxes) {
+      entity.root.remove(hitbox);
+      hitbox.geometry.dispose();
+      hitbox.material.dispose();
+    }
+    const size = new THREE.Box3().setFromObject(entity.model).getSize(new THREE.Vector3());
+    if (size.y > 0) entity.model.scale.setScalar(1.8 / size.y);
+    entity.root.name = `remote_lobby_player_${user.profile.id4}`;
+    const label = this.createLobbyLabel(`${user.profile.nickname} · ${user.profile.id4}`, 2.4, 24);
+    label.position.y = 2.25;
+    entity.root.add(label);
+    this.lobbyGroup.add(entity.root);
+    return {
+      entity,
+      label,
+      nickname: user.profile.nickname,
+      characterKey: character.key,
+      targetPosition: new THREE.Vector3(),
+      targetYaw: user.state.yaw,
+    };
+  }
+
+  removeRemoteLobbyActor(actor) {
+    actor.entity.root.removeFromParent();
+    actor.label.material.map?.dispose();
+    actor.label.material.dispose();
+  }
+
+  updateRemoteLobbyActors(dt) {
+    const amount = Math.min(1, dt * 12);
+    for (const actor of this.remoteLobbyActors.values()) {
+      actor.entity.root.position.lerp(actor.targetPosition, amount);
+      const yawDelta = Math.atan2(
+        Math.sin(actor.targetYaw - actor.entity.root.rotation.y),
+        Math.cos(actor.targetYaw - actor.entity.root.rotation.y),
+      );
+      actor.entity.root.rotation.y += yawDelta * amount;
+      actor.entity.update(dt);
+    }
   }
 
   refreshLobbyBoard() {
@@ -1165,6 +1279,7 @@ export class Game {
       position: position ? { x: position.x, y: position.y, z: position.z } : null,
       yaw: this.controls.yaw,
       teamUp: this.teamUpEnabled,
+      characterKey: this.selectedCharacterKey,
     });
   }
 
@@ -2051,6 +2166,7 @@ export class Game {
         display.character.root.rotation.y += dt * (display.definition.key === this.selectedCharacterKey ? 0.14 : 0.035);
       }
     }
+    this.updateRemoteLobbyActors(dt);
     if (this.lobbyTrainingTarget) {
       const target = this.lobbyTrainingTarget;
       if (target.dead && performance.now() >= target.trainingRespawnAt) {

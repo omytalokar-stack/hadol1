@@ -997,6 +997,60 @@ body:not(.match-active) .settings-actions p {
   letter-spacing: 0.08em;
 }
 
+#lobby-character-picker {
+  position: absolute;
+  left: 50%;
+  bottom: 86px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  transform: translateX(-50%);
+  padding: 8px 12px;
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  border-radius: 9px;
+  background: rgba(4, 12, 22, 0.84);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.42);
+  pointer-events: auto;
+  text-align: center;
+}
+
+#lobby-character-picker span {
+  display: grid;
+  gap: 3px;
+  min-width: 128px;
+}
+
+#lobby-character-picker small {
+  color: #7dd3fc;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.15em;
+}
+
+#lobby-character-picker strong {
+  color: #f0f9ff;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+}
+
+#lobby-character-picker button {
+  width: 38px;
+  height: 38px;
+  border: 1px solid rgba(125, 211, 252, 0.44);
+  border-radius: 6px;
+  background: rgba(14, 53, 72, 0.9);
+  color: #e0f2fe;
+  font-size: 25px;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+#lobby-character-picker button:hover {
+  border-color: #67e8f9;
+  background: rgba(8, 95, 123, 0.9);
+}
+
 #deploy-fade {
   position: fixed;
   inset: 0;

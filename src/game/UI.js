@@ -43,12 +43,17 @@ export class UI {
           <strong class="lobby-brand">ZONEFALL</strong>
           <span class="lobby-tagline">TACTICAL URBAN SURVIVAL</span>
           <span id="lobby-profile-name">LOCAL OPERATOR</span>
-          <span id="lobby-instructions">WASD MOVE · CLICK RACK TO SWAP · TEST FIRE ON DUMMY · MODE PODS TEST ABILITIES</span>
+          <span id="lobby-instructions">WASD MOVE · USE OPERATOR ARROWS OR CLICK RACK · TEST FIRE ON DUMMY</span>
           <span>MAP <b id="lobby-map-name">CITY AT WAR</b> · OPERATOR <b id="lobby-character-name">OPERATIVE</b></span>
           <span>MODE <b id="lobby-mode-name">ALL GUNS</b> · LOADOUT <b id="lobby-weapon-name">PISTOL</b></span>
           <span>CARRY <b id="lobby-loadout">1 PISTOL · 2 ASSAULT RIFLE</b> · SLOT <b id="lobby-slot">1</b></span>
           <span id="lobby-deploy-status">CLICK 3D RACKS, TABLE TOKENS, OR PODS</span>
         </section>
+        <div id="lobby-character-picker" aria-label="Change operator">
+          <button id="lobby-character-prev" type="button" aria-label="Previous operator">‹</button>
+          <span><small>CHANGE OPERATOR</small><strong id="lobby-character-picker-name">OPERATIVE</strong></span>
+          <button id="lobby-character-next" type="button" aria-label="Next operator">›</button>
+        </div>
       </div>
       <div id="intro-overlay">
         <div class="intro-copy">
@@ -208,6 +213,14 @@ export class UI {
     this.controlModeToggle.addEventListener('click', () => game.controls.toggleDeviceMode());
     this.settingsButton.addEventListener('click', () => this.openSettings());
     this.introSkip.addEventListener('click', () => game.skipIntro());
+    document.querySelector('#lobby-character-prev').addEventListener(
+      'click',
+      () => game.cycleLobbyCharacter(-1),
+    );
+    document.querySelector('#lobby-character-next').addEventListener(
+      'click',
+      () => game.cycleLobbyCharacter(1),
+    );
     this.profileForm.addEventListener('submit', (event) => {
       event.preventDefault();
       game.savePlayerProfile(this.profileNickname.value, this.profileId4.value);
@@ -425,6 +438,7 @@ export class UI {
 
   updateLobbyCharacter(label) {
     document.querySelector('#lobby-character-name').textContent = label;
+    document.querySelector('#lobby-character-picker-name').textContent = label;
   }
 
   updateLobbyMode(label) {

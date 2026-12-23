@@ -1,6 +1,7 @@
 const CHANNEL_NAME = 'om-universe-lobby-v1';
 const HEARTBEAT_MS = 1400;
 const PROFILE_ID_PATTERN = /^\d{4}$/;
+const CHARACTER_KEY_PATTERN = /^[a-z0-9_]{1,32}$/;
 
 function isProfile(profile) {
   return profile
@@ -22,6 +23,8 @@ function normalizeState(state) {
     position: safePosition,
     yaw: Number.isFinite(state.yaw) ? state.yaw : 0,
     teamUp: Boolean(state.teamUp),
+    characterKey: typeof state.characterKey === 'string'
+      && CHARACTER_KEY_PATTERN.test(state.characterKey) ? state.characterKey : null,
   };
 }
 
