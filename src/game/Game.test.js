@@ -326,6 +326,31 @@ describe('match pickups', () => {
     expect(game.ui.updateWeapon).toHaveBeenCalledWith('pistol', state);
   });
 
+  it('still loads available reserve ammo when reserve storage is full', () => {
+    const state = {
+      ammo: 4,
+      reserve: 2000,
+      config: { magazineSize: 12, label: 'Pistol' },
+    };
+    const game = {
+      weaponSystem: {
+        currentKey: 'pistol',
+        inventory: { pistol: state },
+        addReserveAmmo: vi.fn(() => false),
+      },
+      ui: {
+        updateWeapon: vi.fn(),
+        showKillFeed: vi.fn(),
+      },
+    };
+
+    Game.prototype.applyPickup.call(game, { kind: 'ammo' });
+
+    expect(state.ammo).toBe(12);
+    expect(state.reserve).toBe(1992);
+    expect(game.ui.updateWeapon).toHaveBeenCalledWith('pistol', state);
+  });
+
   it('drops carried supplies once when the player is eliminated', () => {
     const addPickup = vi.fn();
     const dropLoot = vi.fn(() => true);
@@ -509,4 +534,5 @@ describe('spectator TV', () => {
     expect(renderer.render).toHaveBeenCalledWith(game.scene, game.spectatorCamera);
     expect(tvScreenMaterial.map).toBe(tvRenderTarget.texture);
   });
+
 });

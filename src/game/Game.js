@@ -596,12 +596,37 @@ export class Game {
     root.userData.pickupId = pickup.id;
     const color = pickup.kind === 'medkit' ? 0x22c55e
       : pickup.kind === 'ammo' ? 0xf59e0b : 0x38bdf8;
+    const beaconMaterial = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.28,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const beacon = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.06, 0.2, 1.8, 8, 1, true),
+      beaconMaterial,
+    );
+    beacon.position.y = 0.9;
+    root.add(beacon);
+    const groundMarker = new THREE.Mesh(
+      new THREE.TorusGeometry(0.72, 0.055, 8, 32),
+      new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+      }),
+    );
+    groundMarker.rotation.x = Math.PI / 2;
+    groundMarker.position.y = -0.27;
+    root.add(groundMarker);
     const crate = new THREE.Mesh(
-      new THREE.BoxGeometry(0.7, 0.55, 0.7),
+      new THREE.BoxGeometry(0.85, 0.65, 0.85),
       new THREE.MeshStandardMaterial({
         color,
         emissive: color,
-        emissiveIntensity: 0.28,
+        emissiveIntensity: 0.85,
         metalness: 0.28,
         roughness: 0.56,
       }),
@@ -610,14 +635,21 @@ export class Game {
     crate.receiveShadow = true;
     root.add(crate);
     if (pickup.kind === 'medkit') {
-      const crossMaterial = new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0xffffff });
-      const vertical = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.34, 0.04), crossMaterial);
-      vertical.position.set(0, 0.02, 0.36);
-      const horizontal = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.12, 0.04), crossMaterial);
-      horizontal.position.set(0, 0.02, 0.36);
-      root.add(vertical, horizontal);
+      const crossMaterial = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+      for (const side of [-1, 1]) {
+        const vertical = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.38, 0.05), crossMaterial);
+        vertical.position.set(0, 0.02, side * 0.43);
+        const horizontal = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.14, 0.05), crossMaterial);
+        horizontal.position.copy(vertical.position);
+        root.add(vertical, horizontal);
+      }
     } else {
-      const roundsMaterial = new THREE.MeshStandardMaterial({ color: 0xffe08a, metalness: 0.72 });
+      const roundsMaterial = new THREE.MeshStandardMaterial({
+        color: 0xffe08a,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 0.65,
+        metalness: 0.42,
+      });
       for (let index = 0; index < 3; index += 1) {
         const round = new THREE.Mesh(
           new THREE.CylinderGeometry(0.055, 0.055, 0.28, 8),
@@ -678,17 +710,20 @@ export class Game {
     }
     if (pickup.kind === 'ammo') {
       const state = this.weaponSystem.inventory[this.weaponSystem.currentKey];
-      if (!state || !this.weaponSystem.addReserveAmmo(
+      if (!state) return;
+      const reserveAdded = this.weaponSystem.addReserveAmmo(
         this.weaponSystem.currentKey,
         state.config.magazineSize * 2,
-      )) return;
+      );
       const needed = state.config.magazineSize - state.ammo;
+      let loaded = 0;
       if (needed > 0 && state.reserve > 0) {
-        const loaded = Math.min(needed, state.reserve);
+        loaded = Math.min(needed, state.reserve);
         state.reserve -= loaded;
         state.ammo += loaded;
         this.ui.updateWeapon(this.weaponSystem.currentKey, state);
       }
+      if (!reserveAdded && loaded === 0) return;
       this.ui.showKillFeed(`${state.config.label.toUpperCase()} AMMO COLLECTED`);
       return;
     }
@@ -2392,7 +2427,7 @@ export class Game {
       toneMapped: false,
     });
     const screen = new THREE.Mesh(new THREE.PlaneGeometry(8.85, 4.8), this.tvScreenMaterial);
-    screen.position.z = 0.17;
+    screen.position.z = 0.22;
     television.add(screen);
     this.tvRenderTarget = new THREE.WebGLRenderTarget(512, 288, {
       depthBuffer: true,
