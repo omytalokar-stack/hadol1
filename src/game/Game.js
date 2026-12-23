@@ -2545,21 +2545,15 @@ export class Game {
   }
 
   getTVTargets() {
-    const remotePlayers = this.networkUsers
-      .filter((user) => user.state.state === 'game'
-        && !user.state.dead
-        && user.state.matchId === this.multiplayerMatch?.id
-        && user.state.mapKey === MAP_CATALOG[this.selectedMapIndex].key
-        && user.state.position)
-      .map((user) => ({
-        position: new THREE.Vector3(
-          user.state.position.x,
-          user.state.position.y,
-          user.state.position.z,
-        ),
-        yaw: user.state.yaw,
+    return [
+      ...this.entities,
+      ...[...(this.remoteGameActors?.values() || [])].map((actor) => actor.entity),
+    ]
+      .filter((entity) => entity && entity !== this.player && !entity.dead)
+      .map((entity) => ({
+        position: entity.root.position.clone(),
+        yaw: entity.root.rotation.y,
       }));
-    return remotePlayers;
   }
 
   renderSpectatorTV(dt) {
@@ -3322,7 +3316,6 @@ export class Game {
     }
     if (allies === 0 && enemies === 0) this.end(false, 'No team survived the match.');
     else if (enemies === 0) this.end(true, 'Enemy team eliminated.');
-    else if (allies === 0) this.end(false, 'Your team was eliminated.');
     else if (this.matchRemaining <= 0) {
       if (allies >= enemies) this.end(true, 'Your team controlled the final zone.');
       else this.end(false, 'The enemy team controlled the final zone.');

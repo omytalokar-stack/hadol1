@@ -1096,6 +1096,34 @@ body:not(.match-active) .settings-actions p {
   cursor: wait;
 }
 
+#install-app {
+  position: absolute;
+  top: 24px;
+  right: 80px;
+  z-index: 22;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid rgba(56, 189, 248, 0.6);
+  border-radius: 7px;
+  background: rgba(7, 11, 18, 0.88);
+  color: #bae6fd;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  pointer-events: auto;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+#install-app[hidden] {
+  display: none;
+}
+
+#install-app:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
 #deploy-fade {
   position: fixed;
   inset: 0;
@@ -1363,6 +1391,12 @@ body.lobby-mode #joystick {
     right: max(10px, env(safe-area-inset-right));
     width: 40px;
     height: 40px;
+  }
+
+  #install-app {
+    top: max(10px, env(safe-area-inset-top));
+    right: calc(58px + env(safe-area-inset-right));
+    min-height: 40px;
   }
 
   #lobby-character-picker {

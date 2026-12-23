@@ -56,6 +56,7 @@ export class UI {
           <button id="lobby-character-next" type="button" aria-label="Next operator">›</button>
         </div>
         <button id="lobby-deploy-button" type="button">FIND ONLINE MATCH</button>
+        <button id="install-app" type="button" hidden>INSTALL APP</button>
       </div>
       <div id="intro-overlay">
         <div class="intro-copy">

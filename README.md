@@ -11,6 +11,10 @@ npm run dev
 
 Open the URL printed by Vite. The pre-deployment lobby is a 3D room: click/tap the gun racks, map table tokens, character pedestals, and mode pods to select them. Scroll to switch maps, walk with WASD or the touch joystick, and click the deploy pad (or approach it and press E). Touch devices are detected automatically. Use `?touch=1` to force touch controls on desktop, or switch modes in Settings.
 
+## Install on mobile
+
+Open the deployed HTTPS site in Chrome on Android and tap **INSTALL APP** when it appears, or use the browser menu and choose **Install app** / **Add to Home screen**. On iPhone or iPad, open the site in Safari, tap **Share**, then **Add to Home Screen**. The app shell and game files are cached as they are used; online matches still need an internet connection.
+
 The arena catalog includes City at War, SF Street, and Urban Park. The opening intro can be skipped. SF Street, Urban Park, and the cockpit interior lobby model are CC-BY 3.0 assets; see [public/assets/SOURCES.md](public/assets/SOURCES.md) for attribution and character/weapon credits.
 
 On first visit, save a nickname and four-digit local player ID. The profile is kept in this browser's local storage. The 3D lobby squad board discovers other open tabs with `BroadcastChannel`; use its number pad to invite an ID and toggle team-up. After elimination, players return to the cockpit spectator seats. The large cockpit TV and remote provide live, tactical top-down, and orbiting trailer views, with the remote cycling live camera targets.

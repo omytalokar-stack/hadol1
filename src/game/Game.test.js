@@ -396,6 +396,47 @@ describe('remote match character animation', () => {
 });
 
 describe('spectator TV', () => {
+  it('targets living game characters but excludes the eliminated local player', () => {
+    const makeEntity = (x, dead = false) => ({
+      dead,
+      root: {
+        position: new THREE.Vector3(x, 0, 0),
+        rotation: { y: x },
+      },
+    });
+    const eliminatedPlayer = makeEntity(1, true);
+    const teammate = makeEntity(2);
+    const enemy = makeEntity(3);
+    const game = {
+      player: eliminatedPlayer,
+      entities: [eliminatedPlayer, teammate, makeEntity(4, true)],
+      remoteGameActors: new Map([['5678', { entity: enemy }]]),
+    };
+
+    expect(Game.prototype.getTVTargets.call(game)).toEqual([
+      { position: new THREE.Vector3(2, 0, 0), yaw: 2 },
+      { position: new THREE.Vector3(3, 0, 0), yaw: 3 },
+    ]);
+  });
+
+  it('keeps spectators watching while their team is eliminated and opponents remain', () => {
+    const end = vi.fn();
+    const game = {
+      multiplayerMatch: null,
+      player: { team: 0 },
+      matchRemaining: 120,
+      getMatchEntities: () => [
+        { team: 0, dead: true },
+        { team: 1, dead: false },
+      ],
+      end,
+    };
+
+    Game.prototype.checkMatchEnd.call(game);
+
+    expect(end).not.toHaveBeenCalled();
+  });
+
   it('sends eliminated players to the cockpit viewing seat facing the TV', () => {
     const camera = new THREE.PerspectiveCamera();
     const game = {
@@ -437,7 +478,7 @@ describe('spectator TV', () => {
     expect(game.ui.showSpectatorLobby).toHaveBeenCalled();
   });
 
-  it('renders the match feed without bot entities', () => {
+  it('renders the match view to the TV through its camera', () => {
     const tvRenderTarget = { texture: {} };
     const tvScreenMaterial = { map: null, needsUpdate: false };
     const renderer = {
