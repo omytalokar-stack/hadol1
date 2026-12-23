@@ -77,6 +77,8 @@ describe('lobby character selection', () => {
     const actor = game.remoteLobbyActors.get('1234');
     expect(actor.characterKey).toBe('swat');
     expect(actor.entity.root.parent).toBe(game.lobbyGroup);
+    expect(actor.entity.model.children[0].visible).toBe(true);
+    expect(actor.entity.model.children[0].frustumCulled).toBe(false);
     expect(actor.targetPosition.toArray()).toEqual([4.5, 0, 12.5]);
     Game.prototype.updateRemoteLobbyActors.call(game, 0.1);
     expect(actor.entity.root.position.z).toBeCloseTo(12.5);

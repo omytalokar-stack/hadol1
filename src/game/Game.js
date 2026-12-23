@@ -1110,6 +1110,13 @@ export class Game {
       false,
       this.assets.playableCharacters[character.assetKey],
     );
+    entity.root.visible = true;
+    entity.model.visible = true;
+    entity.model.traverse((object) => {
+      if (!object.isMesh) return;
+      object.visible = true;
+      object.frustumCulled = false;
+    });
     for (const hitbox of entity.hitboxes) {
       entity.root.remove(hitbox);
       hitbox.geometry.dispose();
