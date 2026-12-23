@@ -1110,19 +1110,13 @@ export class Game {
       false,
       this.assets.playableCharacters[character.assetKey],
     );
-    entity.root.visible = true;
-    entity.model.visible = true;
-    entity.model.traverse((object) => {
-      if (!object.isMesh) return;
-      object.visible = true;
-      object.frustumCulled = false;
-    });
     for (const hitbox of entity.hitboxes) {
       entity.root.remove(hitbox);
       hitbox.geometry.dispose();
       hitbox.material.dispose();
     }
-    const size = new THREE.Box3().setFromObject(entity.model).getSize(new THREE.Vector3());
+    entity.model.scale.setScalar(1);
+    const size = this.getCharacterGeometryBounds(entity.model).getSize(new THREE.Vector3());
     if (size.y > 0) entity.model.scale.setScalar(1.8 / size.y);
     entity.root.name = `remote_lobby_player_${user.profile.id4}`;
     const label = this.createLobbyLabel(`${user.profile.nickname} · ${user.profile.id4}`, 2.4, 24);
@@ -1137,6 +1131,17 @@ export class Game {
       targetPosition: new THREE.Vector3(),
       targetYaw: user.state.yaw,
     };
+  }
+
+  getCharacterGeometryBounds(model) {
+    model.updateMatrixWorld(true);
+    const bounds = new THREE.Box3();
+    model.traverse((object) => {
+      if (!object.isMesh) return;
+      if (!object.geometry.boundingBox) object.geometry.computeBoundingBox();
+      bounds.union(object.geometry.boundingBox.clone().applyMatrix4(object.matrixWorld));
+    });
+    return bounds;
   }
 
   removeRemoteLobbyActor(actor) {
@@ -1501,14 +1506,7 @@ export class Game {
         hitbox.material.dispose();
       }
       character.model.scale.setScalar(1);
-      character.model.updateMatrixWorld(true);
-      const bounds = new THREE.Box3();
-      character.model.traverse((object) => {
-        if (!object.isMesh) return;
-        if (!object.geometry.boundingBox) object.geometry.computeBoundingBox();
-        bounds.union(object.geometry.boundingBox.clone().applyMatrix4(object.matrixWorld));
-      });
-      const size = bounds.getSize(new THREE.Vector3());
+      const size = this.getCharacterGeometryBounds(character.model).getSize(new THREE.Vector3());
       if (size.y > 0) character.model.scale.setScalar(2.05 / size.y);
       character.root.position.set(position.x, 0.36, position.z);
       character.root.rotation.y = Math.atan2(this.camera.position.x - position.x, this.camera.position.z - position.z);

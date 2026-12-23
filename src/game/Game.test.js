@@ -51,7 +51,17 @@ describe('lobby character selection', () => {
 
   it('creates visible remote characters for lobby players sharing the local spawn', () => {
     const model = new THREE.Group();
-    model.add(new THREE.Mesh(new THREE.BoxGeometry(1, 2, 1), new THREE.MeshBasicMaterial()));
+    const geometry = new THREE.BoxGeometry(1, 2, 1);
+    geometry.computeBoundingBox();
+    const skinnedMesh = new THREE.SkinnedMesh(geometry, new THREE.MeshBasicMaterial());
+    const bone = new THREE.Bone();
+    skinnedMesh.add(bone);
+    skinnedMesh.bind(new THREE.Skeleton([bone]));
+    skinnedMesh.boundingBox = new THREE.Box3(
+      new THREE.Vector3(-1, -30, -1),
+      new THREE.Vector3(1, 30, 1),
+    );
+    model.add(skinnedMesh);
     const asset = { scene: model, animations: [] };
     const game = {
       networkUsers: [{
@@ -69,6 +79,7 @@ describe('lobby character selection', () => {
       assets: { playableCharacters: { animated_base: asset, swat: asset } },
       createLobbyLabel: () => new THREE.Sprite(new THREE.SpriteMaterial()),
       createRemoteLobbyActor: Game.prototype.createRemoteLobbyActor,
+      getCharacterGeometryBounds: Game.prototype.getCharacterGeometryBounds,
       removeRemoteLobbyActor: Game.prototype.removeRemoteLobbyActor,
     };
 
@@ -77,8 +88,7 @@ describe('lobby character selection', () => {
     const actor = game.remoteLobbyActors.get('1234');
     expect(actor.characterKey).toBe('swat');
     expect(actor.entity.root.parent).toBe(game.lobbyGroup);
-    expect(actor.entity.model.children[0].visible).toBe(true);
-    expect(actor.entity.model.children[0].frustumCulled).toBe(false);
+    expect(actor.entity.model.scale.x).toBeCloseTo(0.9);
     expect(actor.targetPosition.toArray()).toEqual([4.5, 0, 12.5]);
     Game.prototype.updateRemoteLobbyActors.call(game, 0.1);
     expect(actor.entity.root.position.z).toBeCloseTo(12.5);
